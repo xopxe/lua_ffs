@@ -50,29 +50,24 @@ return function( world )
   end
   populate_vertices()
 
+  -- the grid never changes (the shader moves it), so upload it once
   local vao = gl.gen_vertex_arrays()
   local vbo = gl.gen_buffers()
-
-  local gl_points = gl.pack('float', points)
+  gl.bind_vertex_array(vao)
+  gl.bind_buffer('array', vbo)
+  gl.buffer_data('array', gl.pack('float', points), 'static draw')
+  points = nil -- N*N*18 numbers, no longer needed
+  -- position attribute
+  gl.vertex_attrib_pointer(0, 3, 'float', false, 3*gl.sizeof('float'), 0)
+  gl.enable_vertex_attrib_array(0)
+  gl.unbind_buffer('array')
+  gl.unbind_vertex_array()
 
   return setmetatable({}, {
       __index = {
-        draw = function(wave) 
-          --if not populate_vertices() then return end
+        draw = function(wave)
           gl.bind_vertex_array(vao)
-          gl.bind_buffer('array', vbo)
-          gl.buffer_data('array', gl_points, 'static draw')
-          -- position attribute
-          gl.vertex_attrib_pointer(0, 3, 'float', false, 3*gl.sizeof('float'), 0)
-          gl.enable_vertex_attrib_array(0)
-          -- normal attribute
-          --gl.vertex_attrib_pointer(1, 3, 'float', false, 6*gl.sizeof('float'), 3*gl.sizeof('float'))
-          --gl.enable_vertex_attrib_array(1)
-
-          gl.unbind_buffer('array')
-
           gl.draw_arrays("triangles", 0, nvertices)
-
           gl.unbind_vertex_array()
         end,
         delete = function(wave)
