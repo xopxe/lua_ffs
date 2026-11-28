@@ -22,6 +22,23 @@ local function parabolic_interpolator(y1, x2,y2)
   end
 end
 
+-- Factor for a fluid force F pushing point pointd of body, which moves at
+-- speed relative to the fluid. Fluid forces are stiff: in water, or on a
+-- light body, an explicit step can push the point past the fluid's own speed,
+-- so the next step pushes back harder, and the simulation diverges (e.g. a
+-- plane hitting the sea). Scaling F by 1/(1 + |F| dt / (m |v|)), with m the
+-- body's effective mass at the point along F, is the linearly implicit Euler
+-- step of quadratic drag: it never more than stops the point, and is ~1 when
+-- the step resolves the force. Without dt (a force applied by hand) it is 1.
+local dirw = vec3.new{0.0,0.0,0.0} --temp
+local function implicit_factor ( body, F, pointd, speed, dt )
+  if not dt then return 1.0 end
+  local Fn = sqrt(F:norm_sq())
+  if Fn <= EPS or speed <= EPS then return 1.0 end
+  F:div_scalar(Fn, dirw)
+  return 1.0 / (1.0 + Fn*dt*body:inv_mass_at_pointd(pointd, dirw)/speed)
+end
+
 local function drag_force ( ro, velocity, Cd, A, out )
   velocity:clone(out)
   local vrel_norm2 = out:norm_sq()
@@ -54,11 +71,11 @@ M.drag_shape.sphere = function ( s )
   local CD = 0.47  -- https://en.wikipedia.org/wiki/Drag_coefficient
   local area = PI * s.radius^2
 
-  s.apply = function ( now )
+  s.apply = function ( now, dt )
     s.body:get_pointd_positionw(s.placement, pos)
     local surface_h = medium.surface.height(pos[1], pos[2], now)
     local localmedium
-    if pos[3]-s.radius < surface_h then -- simplified, assume fully underwater 
+    if pos[3]-s.radius < surface_h then -- simplified, assume fully underwater
       --print ('W')
       localmedium = medium.ocean
     else -- simplified, assume fully airborne 
@@ -72,6 +89,7 @@ M.drag_shape.sphere = function ( s )
 
     local ro = localmedium.density_pressure_temperature( pos )
     drag_force( ro, relvel, CD, area, drag )
+    drag:mul_scalar( implicit_factor(s.body, drag, s.placement, sqrt(relvel:norm_sq()), dt), drag )
     s.body:add_forcew_at_pointd( drag, s.placement )
   end
   return s
@@ -83,8 +101,7 @@ M.drag_shape.projectile = function ( s ) --made up
   assert(s.body)
 
   s.placement = s.placement or vec3.new{0,0,0} -- in design coordinates
-  s.body_forward = s.body_forward or vec3.new{1,0,0} --in s.body coordinates
-  --s.body_orientation = s.body_orientation or quat.new()
+  s.forward = s.forward or vec3.new{1,0,0} --in s.body coordinates
 
   s.length = s.length or 6
   s.width = s.width or 1
@@ -104,7 +121,7 @@ M.drag_shape.projectile = function ( s ) --made up
   local stall_angle = math.rad(20)
   local cuadratic_cd = parabolic_interpolator(Cd_min, stall_angle, Cd_max )
 
-  s.apply = function ( now )
+  s.apply = function ( now, dt )
     s.body:get_pointd_positionw(s.placement, pos)
     local localmedium
     local surface_h = medium.surface.height(pos[1], pos[2], now)
@@ -122,8 +139,7 @@ M.drag_shape.projectile = function ( s ) --made up
     end
 
     s.body:transform_direction_dw(s.forward, forwardw)
-    local aoa = vec3.angle( relvel, forwardw )  -- FIXME orientation -> forward?
-    --print('forward', s.body:transform_direction_bw(bforward), relvel, angle_attack)
+    local aoa = vec3.angle( relvel, forwardw )
 
     local Cd
     if aoa > stall_angle then
@@ -138,6 +154,7 @@ M.drag_shape.projectile = function ( s ) --made up
 
     local ro = localmedium.density_pressure_temperature( pos )
     drag_force( ro, relvel, Cd, area, drag )
+    drag:mul_scalar( implicit_factor(s.body, drag, s.placement, sqrt(relvel:norm_sq()), dt), drag )
     s.body:add_forcew_at_pointd( drag, s.placement )
 
   end
@@ -183,7 +200,7 @@ M.foil.wing = function ( f )
   local forwardw = vec3.new{0.0,0.0,0.0}
   local spanw = vec3.new{0.0,0.0,0.0}
 
-  f.apply = function ( now )
+  f.apply = function ( now, dt )
     local lift, drag, relvel = f.lift, f.drag, f.relvel
 
     f.body:get_pointd_positionw(f.center_of_pressure, pos)
@@ -214,12 +231,12 @@ M.foil.wing = function ( f )
     drag:div_scalar( sqrt(relvel_norm_sq), drag ) --normalize
 
     -- angle of attack over the whole circle, as the polars cover it: 0 with
-    -- the flow along the chord from the leading edge, ±180º from the trailing
+    -- the flow along the chord from the leading edge, +-180 deg from the trailing
     -- edge, positive with the flow coming from the normal's side
     f.aoa = atan2( drag:dot(f.normalw), -drag:dot(forwardw) )
 
     -- lift is perpendicular to the flow and to the span, with the polars'
-    -- sign convention: towards the normal at aoa 0, away from it at ±180º
+    -- sign convention: towards the normal at aoa 0, away from it at +-180 deg
     spanw:cross(drag, lift)
     local lift_norm_sq = lift:norm_sq()
     if lift_norm_sq > EPS then
@@ -240,9 +257,14 @@ M.foil.wing = function ( f )
     lift:mul_scalar(Cl*dynamic_pressure*f.lift_multiplier, lift)
     drag:mul_scalar((Cd+induced_drag)*dynamic_pressure*f.drag_multiplier, drag)
 
-    --print ('#', math.deg(aoa), 'l', lift, 'd', drag)
     drag:add(lift, f.F)
-    f.body:add_forcew_at_pointd( f.F, f.center_of_pressure )   
+    local k = implicit_factor(f.body, f.F, f.center_of_pressure, sqrt(relvel_norm_sq), dt)
+    if k < 1.0 then
+      lift:mul_scalar(k, lift)
+      drag:mul_scalar(k, drag)
+      f.F:mul_scalar(k, f.F)
+    end
+    f.body:add_forcew_at_pointd( f.F, f.center_of_pressure )
   end
   return f
 end

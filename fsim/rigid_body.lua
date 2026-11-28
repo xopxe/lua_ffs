@@ -100,10 +100,23 @@ M.add_forcew_at_pointd = function ( b, force, point )
   end
 end
 
-M.apply_forces = function ( b, now )
+M.apply_forces = function ( b, now, dt )
   for i=1, #b.forces do
-    b.forces[i].apply( now )
+    b.forces[i].apply( now, dt )
   end
+end
+
+-- inverse of the body's effective mass at a design point, along a unit world
+-- direction: the acceleration of the point along dirw per newton pushing it
+-- along dirw, from translation and rotation. 0 for a fixed body.
+local dird, rxd, irxd = vec3.new{0.0,0.0,0.0}, vec3.new{0.0,0.0,0.0}, vec3.new{0.0,0.0,0.0} --temp
+M.inv_mass_at_pointd = function ( b, point, dirw )
+  if b.fixed then return 0.0 end
+  point:add(b.inertia.offset, body_coord)
+  b:transform_direction_wd(dirw, dird)
+  vec3.cross(body_coord, dird, rxd)
+  b.inertia.tensor.inverse:dot_vec(rxd, irxd)
+  return 1.0/b.inertia.mass + rxd:dot(irxd)
 end
 
 M.new = function ( b )
