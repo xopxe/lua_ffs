@@ -11,7 +11,7 @@ local M = {}
 local Mt = {
   __index = M,
   __tostring = function(aabb) return "AABB "..aabb.min.." "..aabb.max end,
-  __concat = function(a, b) return a.type=="aabb" and tostring(a)..b or a..tostring(b) end,
+  __concat = function(a, b) return tostring(a)..tostring(b) end,
 }
 
 function M.new(p1, p2)
