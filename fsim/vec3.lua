@@ -95,7 +95,10 @@ M.normalize = function ( p, out )
 end
 
 M.angle = function ( a, b )
-  return acos( M.dot(a, b) / (a:norm()*b:norm()) )
+  local c = M.dot(a, b) / (M.norm(a)*M.norm(b))
+  -- rounding can take parallel vectors just past +-1, where acos is NaN
+  if c > 1 then c = 1 elseif c < -1 then c = -1 end
+  return acos( c )
 end
 
 --[[
