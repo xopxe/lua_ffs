@@ -30,9 +30,20 @@ function M.diagonal(aabb)
 end
 
 function M.reset(aabb)
--- Resets aabb to a box with no volume
-  aabb.min = vec3.new{inf, inf, inf}
-  aabb.max = vec3.new{-inf, -inf, -inf}
+-- Resets aabb to a box with no volume, as M.new()
+  local min, max = aabb.min, aabb.max
+  min[1], min[2], min[3] = inf, inf, inf
+  max[1], max[2], max[3] = -inf, -inf, -inf
+  aabb.center = (min+max)/2
+  aabb.scale = max - min
+end
+
+function M.translate(aabb, v)
+-- Moves aabb by vector v
+  local min, max = aabb.min, aabb.max
+  min:add(v, min)
+  max:add(v, max)
+  aabb.center = (min+max)/2
 end
 
 function M.add_point(aabb, other)
