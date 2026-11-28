@@ -48,7 +48,7 @@ local fsim_write_every = fsim_write_step and math.max(1, math.floor(fsim_write_s
 local function fsim_write ()
   if fsim_write_every and fsim_run_cycles % fsim_write_every == 0 then
     print(w.now)
-    w.write()
+    if w.write then w.write() end
   end
 end
 
@@ -99,7 +99,7 @@ until fsim_run_cycles >= fsim_total_steps or view.should_close()
 if profiler then print( profiler.format( profiler.stop() ) ) end
 
 print ('closing world at t', w.now)
-w.close()
+if w.close then w.close() end
 
 print ('fsim runtime', fsim_run_time, 'steps', fsim_run_cycles,
   'steptime', fsim_run_time/fsim_run_cycles, 'stepsize', fsim_step)
