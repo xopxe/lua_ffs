@@ -16,9 +16,9 @@ repeat
   if w.now>=t_print then
     t_print=t_print+t_print_incr
     print(w.now)
-    w.write()
+    if w.write then w.write() end
   end
   w:step(incr)
 until w.now>=duration
 
-w.close()
+if w.close then w.close() end
