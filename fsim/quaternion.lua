@@ -56,28 +56,32 @@ end
 
 M.eq_approx = function ( a, b )
   ---[[
-  return (a[1]-b[1]<EPS) 
-  and (a[2]-b[2]<EPS) 
-  and (a[3]-b[3]<EPS) 
-  and (a[4]-b[4]<EPS)
+  return (abs(a[1]-b[1])<EPS)
+  and (abs(a[2]-b[2])<EPS)
+  and (abs(a[3]-b[3])<EPS)
+  and (abs(a[4]-b[4])<EPS)
   --]]
   --return M.dot(a, a) > 1-EPS
 end
 
 M.add = function ( a, b, out )
+  out = out or M.new()
   return M.set( out, a[1]+b[1], a[2]+b[2], a[3]+b[3], a[4]+b[4] )
 end
 
 M.add_scaled = function ( a, b, s, out )
+  out = out or M.new()
   return M.set( out, a[1]+s*b[1], a[2]+s*b[2], a[3]+s*b[3], a[4]+s*b[4] )
 end
 
 M.sub = function ( a, b, out )
+  out = out or M.new()
   return M.set( out, a[1]-b[1], a[2]-b[2], a[3]-b[3], a[4]-b[4] )
 end
 
 -- unitary minus  (e.g in the expression f(-p))
 M.unm = function ( q, out )
+  out = out or M.new()
   return M.set( out, -q[1], -q[2], -q[3], -q[4] )
 end
 
@@ -89,11 +93,13 @@ M.norm_sq = function ( q )
 end
 
 M.normalize = function ( q, out )
+  out = out or M.new()
   local l = 1/sqrt(q[1]*q[1] + q[2]*q[2] + q[3]*q[3] + q[4]*q[4])
   return M.set( out, q[1]*l, q[2]*l, q[3]*l, q[4]*l )
 end
 
 M.mul = function ( a, b, out )
+  out = out or M.new()
   local x1, y1, z1, w1 = a[1], a[2], a[3], a[4]
   local x2, y2, z2, w2 = b[1], b[2], b[3], b[4]
 
@@ -110,7 +116,8 @@ M.dot = function ( a, b )
 end
 
 M.mul_scalar = function ( q, s, out )
-  return M.set( out, s*q[1], s*q[2], s*q[3] )
+  out = out or M.new()
+  return M.set( out, s*q[1], s*q[2], s*q[3], s*q[4] )
 end
 
 M.inverse = function ( q, out )
@@ -121,6 +128,7 @@ M.inverse = function ( q, out )
 end
 
 M.div = function ( a, b, out )
+  out = out or M.new()
   local x1, y1, z1, w1 = a[1], a[2], a[3], a[4]
   local x2, y2, z2, w2 = b[1], b[2], b[3], b[4]
 
@@ -135,21 +143,19 @@ M.div = function ( a, b, out )
 end
 
 M.conjugate = function ( q, out )
-  --if out==nil then
-  --  return M.new{ -q[1], -q[2], -q[3], q[4] }
-  --else
-    return M.set( -q[1], -q[2], -q[3], q[4] )
-  --end
+  out = out or M.new()
+  return M.set( out, -q[1], -q[2], -q[3], q[4] )
 end
 
 M.exp = function ( q, out )
-  --out = out or M.new()
+  out = out or M.new()
 
   local x, y, z, w = q[1], q[2], q[3], q[4]
   local vnorm = sqrt(x*x+y*y+z*z)
   local wexp = exp(w)
-  local scale = wexp / vnorm * sin(vnorm)
-  return M.set(out, q[1]*scale, q[2]*scale, q[3]*scale, wexp*cos(vnorm) )
+  -- sin(v)/v -> 1 for a (nearly) real quaternion
+  local scale = vnorm > EPS and wexp / vnorm * sin(vnorm) or wexp
+  return M.set(out, x*scale, y*scale, z*scale, wexp*cos(vnorm) )
 end
 
 local function log_hypot ( a, b )
@@ -172,7 +178,7 @@ M.log =function ( q, out )
 
   local x, y, z, w = q[1], q[2], q[3], q[4]
   if y==0 and z==0 then
-    return q:set( atan2(x, w), 0, 0, log_hypot(w, x) )
+    return M.set( out, atan2(x, w), 0, 0, log_hypot(w, x) )
   end
   local qnorm2 = x*x+y*y+z*z+w*w
   local vnorm = sqrt(x*x+y*y+z*z)
@@ -212,7 +218,7 @@ M.to_euler = function ( q, out )
   if t>1-EPS then
     out[1] = 0
     out[2] = PI_2
-    out[3] = 2.0*atan2(x, w)
+    out[3] = -2.0*atan2(x, w)
   elseif t<-1+EPS then
     out[1] = 0
     out[2] = -PI_2
@@ -234,6 +240,7 @@ M.to_euler = function ( q, out )
 end
 
 M.rotate_vec = function ( q, v, out )
+  out = out or vec3.new()
   local qx, qy, qz, qw = q[1], q[2], q[3], q[4]
   local vx, vy, vz = v[1], v[2], v[3]
 
@@ -265,7 +272,7 @@ M.slerp = function ( a, b )
   if costheta0>= 1-EPS then
     return function ( pct, out )
       out = out or M.new()
-      M.set( out, z1+pct*(z2-z1), x1+pct*(x2-x1),y1+pct*(y2-y1),w1+pct*(w2-w1) )
+      M.set( out, x1+pct*(x2-x1), y1+pct*(y2-y1), z1+pct*(z2-z1), w1+pct*(w2-w1) )
       M.normalize(out, out)
       return out
     end
@@ -374,7 +381,11 @@ M.from_euler = function ( phi, theta, psi, order, out)
       cy*cz*sx + cx*sy*sz,
       cx*cy*cz - sx*sy*sz)
   end
-  if order == 'XYZ' or order == 'RPY' then
+  if order == 'RPY' then
+    -- (roll, pitch, yaw) as to_euler returns them: yaw*pitch*roll
+    return M.from_euler( psi, theta, phi, 'ZYX', out )
+  end
+  if order == 'XYZ' then
     return M.set( out, 
       cy*cz*sx + cx*sy*sz,
       cx*cz*sy - cy*sx*sz,
@@ -460,17 +471,16 @@ M.__div = function(a, b)
   local out = M.new()
   return M.div(a, b, out)
 end
-M.__mul = function(a, b) 
-  local out = M.new()
-  if a[4] and b[4] then -- quat*quat
-    return M.mul(a, b, out) 
-  elseif b[3] then      -- quat*vec
-    return M.rotate_vec(a, b, out)
-  elseif a[4] then      -- quat*number
-    return M.mul_scalar(a, b, out)
-  else                  -- number*quat
-    return M.mul_scalar(b, a, out)
-  end 
+M.__mul = function(a, b)
+  if type(a)=='number' then     -- number*quat
+    return M.mul_scalar(b, a, M.new())
+  elseif type(b)=='number' then -- quat*number
+    return M.mul_scalar(a, b, M.new())
+  elseif b[4] then              -- quat*quat
+    return M.mul(a, b, M.new())
+  else                          -- quat*vec: the rotated vector
+    return M.rotate_vec(a, b, vec3.new())
+  end
 end
 M.__eq = M.eq
 M.__unm = function (p)
