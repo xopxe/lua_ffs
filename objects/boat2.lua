@@ -87,7 +87,6 @@ shader = {
 }
 --]]
 
-name = 'boat2'
 gravity = true
 position = V3{0.0, 0.0, 0.0}
 velocity = V3{0.0, 0.0, 0.0}

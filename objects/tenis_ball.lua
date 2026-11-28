@@ -58,7 +58,6 @@ shader = {
 }
 --]]
 
-name = 'tennis_ball'
 gravity = true
 position = V3{0.0, 0.0, 0.0}
 velocity = V3{0.0, 0.0, 0.0}

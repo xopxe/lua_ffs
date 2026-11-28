@@ -93,7 +93,6 @@ shader = {
 }
 --]]
 
-name = 'balloon_ax-8'
 gravity = true
 position = V3{0.0, 0.0, 0.0}
 velocity = V3{0.0, 0.0, 0.0}

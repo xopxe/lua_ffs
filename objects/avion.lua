@@ -63,7 +63,6 @@ forces = {
 
 }
 
-name = 'avion'
 gravity = true
 position = V3{0.0, 0.0, 0.0}
 velocity = V3{0.0, 0.0, 0.0}

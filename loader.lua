@@ -183,7 +183,7 @@ end
 
 local import_body = function(filename, params, medium)
   local loadobject = { V3 = create_vector }
-  local name = params.name
+  local name = assert(params and params.name, 'IMPORT_BODY needs a name: ' .. tostring(filename))
   print("importing body from", filename, 'as', name)
   local cmd = assert(loadfile(filename, 'bt', loadobject))
   cmd()
@@ -199,10 +199,6 @@ end
 
 local body_from_name = function(name)
   return assert(object_name_store[name], 'unknown name: ' .. tostring(name))
-end
-
-M.load_body = function(filename)
-  return import_body { filename }
 end
 
 M.load_world = function(filename)

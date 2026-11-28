@@ -180,42 +180,53 @@ T.test('worlds loaded together keep their own world and medium', function()
   T.ok(w1.bodies[1].velocity[1] > 0.3, 'balloon vx = ' .. w1.bodies[1].velocity[1])
 end)
 
-T.test('loader.load_body builds a body on its own', function()
-  T.reset_modules()
-  local loader = require('loader')
-  local b = T.quiet(loader.load_body, 'objects/tenis_ball.lua')
-  T.eq(b.name, 'tennis_ball', 'the file\'s name')
-  T.ok(b.forces.f1 and b.forces.d1, 'forces registered by name')
-  T.ok(b.forces.f1.medium, 'forces have a medium')
-  b = T.quiet(loader.load_body, 'objects/tenis_ball.lua', {name = 'x', position = require('fsim.vec3').new{0, 0, 3}})
-  T.eq(b.name, 'x')
-  T.vnear(b.position, {0, 0, 3})
-  -- it floats on its own
-  for _ = 1, 2000 do
-    b:apply_forces(0, 0.005)
-    b:update(0.005)
-  end
-  T.ok(b.position[3] > -0.1 and b.position[3] < 0.1, 'floats: z = ' .. b.position[3])
-end)
-
-T.test('IMPORT_BODY without a name: an anonymous body', function()
+-- loads a world from source written to a temporary file
+local function load_source ( source )
   local path = os.tmpname()
   local f = assert(io.open(path, 'w'))
-  f:write([[
-bodies = {
-  IMPORT_BODY('objects/tenis_ball.lua', { position = V3{0, 0, 1} }),
-  IMPORT_BODY('objects/tenis_ball.lua'),
-  IMPORT_BODY('objects/tenis_ball.lua', { name = 'named' }),
-}
-]])
+  f:write(source)
   f:close()
-  local ok, w = pcall(load, path)
+  local ok, res = pcall(load, path)
   os.remove(path)
-  T.ok(ok, tostring(w))
-  T.eq(#w.bodies, 3)
-  T.eq(w.bodies[1].name, nil, 'unnamed')
-  T.eq(w.bodies[2].name, nil, 'unnamed')
-  T.eq(w.bodies.named, w.bodies[3])
+  if not ok then error(res, 0) end
+  return res
+end
+
+T.test('IMPORT_BODY: the given name replaces the file\'s', function()
+  local w = load_source[[
+bodies = {
+  IMPORT_BODY('objects/tenis_ball.lua', { name = 'a', position = V3{0, 0, 1} }),
+  IMPORT_BODY('objects/tenis_ball.lua', { name = 'b' }),
+}
+]]
+  T.eq(#w.bodies, 2)
+  T.eq(w.bodies[1].name, 'a')
+  T.eq(w.bodies[2].name, 'b')
+  T.eq(w.bodies.a, w.bodies[1])
+  T.eq(w.bodies.b, w.bodies[2])
   T.eq(w.bodies.tennis_ball, nil, 'the file\'s name is not used')
+  T.vnear(w.bodies.a.position, {0, 0, 1})
   run(w, 1)
+end)
+
+T.test('IMPORT_BODY requires a name', function()
+  -- the same import with a name loads, so the failures are down to the name
+  load_source[[bodies = { IMPORT_BODY('objects/tenis_ball.lua', { name = 'a' }) }]]
+  T.raises(function()
+    load_source[[bodies = { IMPORT_BODY('objects/tenis_ball.lua') }]]
+  end, 'IMPORT_BODY needs a name: objects/tenis_ball%.lua', 'without params')
+  T.raises(function()
+    load_source[[bodies = { IMPORT_BODY('objects/tenis_ball.lua', { position = V3{0, 0, 1} }) }]]
+  end, 'IMPORT_BODY needs a name: objects/tenis_ball%.lua', 'params without a name')
+end)
+
+T.test('IMPORT_BODY rejects a duplicated name', function()
+  T.raises(function()
+    load_source[[
+bodies = {
+  IMPORT_BODY('objects/tenis_ball.lua', { name = 'a' }),
+  IMPORT_BODY('objects/tenis_ball.lua', { name = 'a' }),
+}
+]]
+  end, 'duplicated name')
 end)
