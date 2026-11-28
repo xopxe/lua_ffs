@@ -5,6 +5,7 @@ local aabb = require 'fsim.aabb'
 
 local G = 6.674e-11
 local g_accel = -9.8 --m/sec^2
+local EPS = 1e-12
 
 local boxsize = vec3.new{0.1,0.1,0.1}*0.5
 
@@ -44,11 +45,14 @@ M.get_spring = function ( f )
 
   f.apply = function()
     f.body1:get_pointd_positionw( f.point1, p1 )
-    f.body2:get_pointd_positionw( f.point2, p2 )     
+    f.body2:get_pointd_positionw( f.point2, p2 )
     p2:sub( p1, force )
     local l = force:norm()
-    local F = f.K * (l - f.l0)
-    force:mul_scalar( F / l, force )
+    if l > EPS then
+      force:mul_scalar( f.K * (l - f.l0) / l, force )
+    else
+      force:set(0.0, 0.0, 0.0) -- ends together: no direction to push along
+    end
     if not f.fixed1 then
       if f.drag and f.drag~=0.0 then 
         f.body1:get_pointd_velocityw(f.point1, velocityw)
@@ -83,8 +87,9 @@ M.get_gravity = function ( f )
   local force = vec3.new()
 
   f.apply = function ()
-    f.body2.position:sub( f.body1.position, force ) 
+    f.body2.position:sub( f.body1.position, force )
     local l2 = force:norm_sq()
+    if l2 <= EPS then return end -- same position: no direction to pull along
     local F = G * f.body1.inertia.mass * f.body2.inertia.mass / l2
     force:mul_scalar( F / (math.sqrt(l2)), force )
     if not f.fixed1 then 
