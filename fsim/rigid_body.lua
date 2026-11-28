@@ -126,8 +126,13 @@ end
 
 local rtemp = vec3.new{0.0,0.0,0.0} --temporal
 M.update = function ( b, dt )
-  if b.fixed then return end
-  
+  if b.fixed then
+    -- forces on a fixed body are ignored, but must not pile up
+    b.force:set(0,0,0)
+    b.torque:set(0,0,0)
+    return
+  end
+
   -- integrate position
   b.force:clone( b.accel )
   b.accel:div_scalar( b.inertia.mass, b.accel )
