@@ -28,6 +28,17 @@ local bbox_centerd, bbox_centerw = fvec3.new{0.0, 0.0, 0.0}, fvec3.new{0.0, 0.0,
 
 local SCR_WIDTH, SCR_HEIGHT = 800, 600
 
+-- for bodies with a model but no shader
+local DEFAULT_SHADER = {
+  class = 'uniform',
+  parameters = {
+    ambient = {0.3, 0.3, 0.3},
+    diffuse = {0.6, 0.6, 0.6},
+    specular = {0.2, 0.2, 0.2},
+    shininess = 32.0,
+  },
+}
+
 -- stuff to be initted
 local window 
 local texture1
@@ -174,14 +185,15 @@ M.display = function ( w )
   w.transforms.projection = perspective(rad(camera.zoom), SCR_WIDTH/SCR_HEIGHT, 
     camera.near, camera.far)
 
+  -- bodies with a model, grouped by shader
   local bshaders = {}
 
   for ib=1, #w.bodies do
     local body = w.bodies[ib]
-    if body.shader then
-      local shader_class = body.shader.class
+    if body.model then
+      local shader_class = (body.shader or DEFAULT_SHADER).class
       bshaders[shader_class] = bshaders[shader_class] or {}
-      bshaders[shader_class][#bshaders[shader_class]+1] = body   
+      bshaders[shader_class][#bshaders[shader_class]+1] = body
     end
   end
 
@@ -189,25 +201,21 @@ M.display = function ( w )
     shaders[shader_class].prepare_scene( w, SCR_WIDTH, SCR_HEIGHT )
     for ib=1, #blist do
       local body = blist[ib]
-      if body.model then
-        local pos = vec3( body.position[1], body.position[2], body.position[3]) 
-        local rot = glmath.quat(body.orientation[4],
-          body.orientation[1],body.orientation[2],body.orientation[3]):mat4()
-        local scl = body.model.params.scale or {1.0}
-        local model = translate(pos) * rot * scale(scl[1],scl[2],scl[3])
+      local pos = vec3( body.position[1], body.position[2], body.position[3])
+      local rot = glmath.quat(body.orientation[4],
+        body.orientation[1],body.orientation[2],body.orientation[3]):mat4()
+      local scl = body.model.params.scale or {1.0}
+      local model = translate(pos) * rot * scale(scl[1],scl[2],scl[3])
 
-        shaders[body.shader.class].prepare_model( model, body.shader.parameters )
-        shapes[body.model.class]:draw()
-      end
+      shaders[shader_class].prepare_model( model, (body.shader or DEFAULT_SHADER).parameters )
+      shapes[body.model.class]:draw()
     end
   end
 
   -- bounding boxes for inertia elements and forces, defined in design space
   local function draw_bbox_body ( body, element, color )
-    local center = element.bbox.center
-    local placement = element.placement
+    local center = element.bbox.center -- in design coordinates
     bbox_centerd:set(center[1], center[2], center[3])
-    if placement then bbox_centerd:add(placement, bbox_centerd) end
     -- design to world: shifts by the centre of gravity and rotates with the body
     body:get_pointd_positionw(bbox_centerd, bbox_centerw)
     local pos = vec3(bbox_centerw[1], bbox_centerw[2], bbox_centerw[3])
