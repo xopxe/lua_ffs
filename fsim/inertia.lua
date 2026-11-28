@@ -103,13 +103,8 @@ bboxes.rod = function ( s ) --l
 end
 
 
+-- do not modify a tensor after creation: its inverse is computed once
 local tensors = {
-  -- do not modify matrix after creation
-  new = function ( t )
-    t = t or mat3.new(0)
-    t.inverse = mat3.new(0) --t:inverse()
-    return t
-  end,
   from_moment = function ( v )
     local t = mat3.new{
       v[1], 0, 0, 
@@ -169,8 +164,7 @@ M.element = {
       e.placement = params.placement or vec3.new{0.0, 0.0, 0.0} -- in design coordinates
       e.moment = moments[shape](params)
       local bbox = assert(bboxes[shape](params))
-      bbox.min:add(e.placement, bbox.min)
-      bbox.max:add(e.placement, bbox.max)
+      bbox:translate(e.placement) -- in design coordinates, as placement
       e.bbox = bbox
       e.tensor = tensors.from_moment( e.moment )
       -- moments from shape are defined about the shape's own center, so as a
@@ -188,8 +182,9 @@ M.element = {
     e.elements = elements
     e.update = function() --can be called after update()ing some element in elements
       local tensor, mass, center_of_gravity = tensors.from_elements(elements)
-      for _, e in ipairs(elements) do
-        bbox:merge(e.bbox)
+      bbox:reset() -- elements may have changed since the last update()
+      for _, element in ipairs(elements) do
+        bbox:merge(element.bbox)
       end
       e.tensor = tensor
       e.mass = mass
