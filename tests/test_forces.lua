@@ -86,6 +86,21 @@ end)
 
 -- gravity -------------------------------------------------------------------
 
+T.test('spring with both ends together: no force, no NaN', function()
+  local b1, b2 = ball(), ball()
+  local f = forces.get_spring{medium = medium, body1 = b1, body2 = b2, K = 10, l0 = 1}
+  f.apply()
+  T.vnear(b1.force, {0, 0, 0})
+  T.vnear(b2.force, {0, 0, 0})
+end)
+
+T.test('gravity between bodies at the same position: no force, no NaN', function()
+  local b1, b2 = ball(), ball()
+  forces.get_gravity{medium = medium, body1 = b1, body2 = b2}.apply()
+  T.vnear(b1.force, {0, 0, 0})
+  T.vnear(b2.force, {0, 0, 0})
+end)
+
 T.test('get_gravity: G m1 m2 / d^2, attractive', function()
   local b1 = ball(nil, 1)
   local b2 = ball({position = vec3.new{2, 0, 0}}, 1e6)

@@ -57,6 +57,10 @@ end)
 T.test('angle between vectors', function()
   T.near(vec3.angle(vec3.new{1, 0, 0}, vec3.new{0, 2, 0}), math.pi/2, 1e-12)
   T.near(vec3.angle(vec3.new{1, 0, 0}, vec3.new{-3, 0, 0}), math.pi, 1e-12)
+  -- here dot/(|a||b|) rounds to 1.0000000000000002, outside acos's domain
+  local a = vec3.new{1.2, 5.44, 2.3}
+  T.near(vec3.angle(a, a * 3.7), 0, 1e-7, 'parallel')
+  T.near(vec3.angle(a, a * -3.7), math.pi, 1e-7, 'opposite')
 end)
 
 T.test('operators', function()

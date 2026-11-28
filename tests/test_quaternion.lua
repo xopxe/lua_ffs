@@ -111,41 +111,81 @@ T.test('operators', function()
   T.ok(quat.new() == quat.new_one())
 end)
 
--- known bugs ---------------------------------------------------------------
-
-T.xfail('conjugate', 'passes -q[1] as the output table', function()
+T.test('conjugate', function()
   T.vnear(quat.conjugate(quat.new{1, 2, 3, 4}, quat.new()), {-1, -2, -3, 4})
+  local q = quat.new{1, 2, 3, 4}
+  T.vnear(q:conjugate(), {-1, -2, -3, 4}, 0, 'without out')
+  T.vnear(q, {1, 2, 3, 4}, 0, 'input untouched')
+  T.vnear(q * q:conjugate(), {0, 0, 0, q:norm_sq()}, 1e-12, 'q q* = |q|^2')
 end)
 
-T.xfail('mul_scalar scales all four components', 'drops w', function()
+T.test('mul_scalar scales all four components', function()
   T.vnear(quat.mul_scalar(quat.new{1, 2, 3, 4}, 2, quat.new()), {2, 4, 6, 8})
 end)
 
-T.xfail('q * number', '__mul indexes the number', function()
+T.test('q * number, number * q, q * vector', function()
   T.vnear(quat.new{1, 2, 3, 4} * 2, {2, 4, 6, 8})
+  T.vnear(2 * quat.new{1, 2, 3, 4}, {2, 4, 6, 8})
+  local q, v = axis_angle(Z, math.pi/2), vec3.new{1, 0, 0}
+  local r = q * v
+  T.eq(getmetatable(r), vec3, 'q * v is a vec3')
+  T.eq(#r, 3)
+  T.vnear(r, {0, 1, 0}, 1e-12, 'rotated')
 end)
 
-T.xfail('slerp of nearly equal quaternions', 'near-parallel branch shuffles x,y,z', function()
+T.test('slerp of nearly equal quaternions', function()
   local q = axis_angle(vec3.new{1, 2, 3}, 0.5)
   T.qnear(quat.slerp(q, q)(0.5), q, 1e-9)
 end)
 
-T.xfail('eq_approx rejects different quaternions', 'no abs() in comparison', function()
+T.test('eq_approx', function()
   T.ok(not quat.eq_approx(quat.new_zero(), quat.new{5, 5, 5, 5}))
+  T.ok(not quat.eq_approx(quat.new{5, 5, 5, 5}, quat.new_zero()))
+  T.ok(quat.eq_approx(quat.new{1, 2, 3, 4}, quat.new{1, 2, 3, 4 + 1e-10}))
 end)
 
-T.xfail('log does not modify its input', 'writes the result into q instead of out', function()
+T.test('log does not modify its input', function()
   local q = quat.new{0.5, 0, 0, 0.5}
   quat.log(q, quat.new())
   T.vnear(q, {0.5, 0, 0, 0.5})
 end)
 
-T.xfail('to_euler at pitch +90 keeps yaw sign', 'gimbal branch uses +2*atan2, should be -2*atan2', function()
-  local e = rpy(0, 90, 30):to_euler()
-  T.vnear({deg(e[1]), deg(e[2]), deg(e[3])}, {0, 90, 30}, 1e-6)
+T.test('exp and log are inverse', function()
+  for _, q in ipairs{quat.new{0.5, 0, 0, 0.5}, quat.new{0.1, -0.2, 0.3, 0.9}, axis_angle(Y, 2)} do
+    T.vnear(quat.exp(quat.log(q)), q, 1e-12)
+  end
 end)
 
-T.xfail('from_euler RPY round-trips through to_euler', 'from_euler builds Rx*Ry*Rz, to_euler expects Rz*Ry*Rx', function()
-  local e = quat.from_euler(rad(10), rad(20), rad(30), 'RPY'):to_euler()
-  T.vnear({deg(e[1]), deg(e[2]), deg(e[3])}, {10, 20, 30}, 1e-9)
+T.test('exp of a real quaternion', function()
+  T.vnear(quat.exp(quat.new{0, 0, 0, 1}), {0, 0, 0, math.exp(1)}, 1e-12)
+  T.vnear(quat.exp(quat.new_zero()), {0, 0, 0, 1}, 0, 'e^0 = 1')
+end)
+
+T.test('to_euler at pitch +-90 keeps yaw sign', function()
+  local e = rpy(0, 90, 30):to_euler()
+  T.vnear({deg(e[1]), deg(e[2]), deg(e[3])}, {0, 90, 30}, 1e-6)
+  e = rpy(0, -90, 30):to_euler()
+  T.vnear({deg(e[1]), deg(e[2]), deg(e[3])}, {0, -90, 30}, 1e-6)
+end)
+
+T.test('from_euler RPY round-trips through to_euler', function()
+  for _, a in ipairs{{10, 20, 30}, {-170, 45, 100}, {0, -80, -60}} do
+    local q = quat.from_euler(rad(a[1]), rad(a[2]), rad(a[3]), 'RPY')
+    T.qnear(q, rpy(a[1], a[2], a[3]), 1e-12, 'yaw * pitch * roll')
+    local e = q:to_euler()
+    T.vnear({deg(e[1]), deg(e[2]), deg(e[3])}, a, 1e-9)
+  end
+end)
+
+T.test('functions with an out parameter work without it', function()
+  local a, b = quat.new{1, 2, 3, 4}, quat.new{0.5, 0, -1, 2}
+  T.vnear(quat.add(a, b), {1.5, 2, 2, 6})
+  T.vnear(quat.sub(a, b), {0.5, 2, 4, 2})
+  T.vnear(quat.add_scaled(a, b, 2), {2, 2, 1, 8})
+  T.vnear(quat.unm(a), {-1, -2, -3, -4})
+  T.vnear(quat.mul(a, b), a * b)
+  T.near(quat.normalize(a):norm(), 1, 1e-12)
+  T.vnear(quat.div(a, a), {0, 0, 0, 1}, 1e-12)
+  T.vnear(axis_angle(Z, math.pi/2):rotate_vec(X), {0, 1, 0}, 1e-12)
+  T.eq(getmetatable(axis_angle(Z, 1):rotate_vec(X)), vec3)
 end)

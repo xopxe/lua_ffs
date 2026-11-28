@@ -300,10 +300,62 @@ T.test('projectile drag uses the velocity of its placement, damping spin', funct
   T.vnear(b.torque, {0, 0, -F}, 1e-9, 'against the spin')
 end)
 
-T.xfail('projectile without forward uses the default', 'default is stored in body_forward but apply() reads forward', function()
+T.test('projectile without forward uses the default', function()
   local b = body{position = vec3.new{0, 0, 100}, velocity = vec3.new{10, 0, 0}}
   fluid.drag_shape.projectile{medium = medium, body = b}.apply(0)
   T.ok(b.force[1] < 0)
+  T.vnear({b.force[2], b.force[3]}, {0, 0}, 1e-12, 'aligned: drag along the flow')
+end)
+
+-- stiff fluid forces ---------------------------------------------------------
+
+T.test('drag in water stays stable with a large step (implicit drag)', function()
+  -- light sphere fast under water: an explicit step would reverse its
+  -- velocity by ~1900 m/s. The linearly implicit step of quadratic drag
+  -- gives 1/v = 1/v0 + k t at every step, the exact solution.
+  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{10, 0, 0}}, 1)
+  local s = fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5}
+  local k = 0.5 * RHO_W * 0.47 * PI * 0.25 / 1  -- 0.5 rho Cd A / m
+  local dt = 0.1
+  for n = 1, 20 do
+    s.apply(0, dt)
+    b:update(dt)
+    T.rnear(b.velocity[1], 1 / (1 / 10 + k * n * dt), 1e-9, 'step ' .. n)
+  end
+end)
+
+T.test('the implicit step barely changes forces the step resolves', function()
+  -- a 100 kg body with a 10 m^2 wing in air: a 1 ms step changes its speed
+  -- by ~0.05%, and so does the implicit step to its force
+  local function heavy_wing_body ()
+    return body({position = vec3.new{0, 0, 100}, velocity = vec3.new{20, 0, 0},
+      orientation = quat.from_axis_angle(vec3.new{0, -1, 0}, math.rad(5))}, 100)
+  end
+  local b1, b2 = heavy_wing_body(), heavy_wing_body()
+  wing(b1).apply(0)          -- no dt: as is
+  wing(b2).apply(0, 0.001)
+  T.ok(b2.force[3] < b1.force[3])
+  T.rnear(b2.force[3], b1.force[3], 1e-3)
+end)
+
+T.test('the implicit step accounts for rotation', function()
+  -- drag far from the centre of gravity also spins the body, so the point
+  -- responds as a much lighter mass (here ~11 g). Drag only takes energy:
+  -- with the step sized by that effective mass, the kinetic energy drops at
+  -- every step, however large the step. (Not to ~0: the point acts as a
+  -- pivot, and the body keeps swinging about it.)
+  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{0, 10, 0}}, 1)
+  local s = fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5, placement = vec3.new{3, 0, 0}}
+  local I = 0.4 * 1 * 0.5^2  -- solid sphere
+  local function energy () return 0.5 * b.velocity:norm_sq() + 0.5 * I * b.angular_velocity:norm_sq() end
+  local e = energy()
+  for n = 1, 50 do
+    s.apply(0, 0.1)
+    b:update(0.1)
+    T.ok(energy() < e, 'energy grew at step ' .. n)
+    e = energy()
+  end
+  T.finite(b.velocity); T.finite(b.angular_velocity)
 end)
 
 T.test('a force without a medium is refused', function()

@@ -75,6 +75,23 @@ T.test('fixed body: forces do not pile up', function()
   T.vnear(b.velocity, {1, 0, 0}, 1e-12)
 end)
 
+T.test('inv_mass_at_pointd: 1/m + (r x d)^2 / I', function()
+  local b = unit_body()  -- m = 2.5, I = 1
+  T.near(b:inv_mass_at_pointd(vec3.new{0, 0, 0}, X), 1/2.5, 1e-12, 'at the centre')
+  T.near(b:inv_mass_at_pointd(vec3.new{3, 0, 0}, X), 1/2.5, 1e-12, 'pushing along the lever')
+  T.near(b:inv_mass_at_pointd(vec3.new{3, 0, 0}, vec3.new{0, 1, 0}), 1/2.5 + 9, 1e-12, 'across the lever')
+  -- matches the point's response to a small impulse
+  local p, d = vec3.new{1, 2, -0.5}, vec3.new{2, -1, 3}:normalize()
+  local v = vec3.new()
+  b = unit_body{orientation = quat.from_axis_angle(vec3.new{1, 1, 0}, 0.7)}
+  -- (tiny, so the body hardly turns during the step)
+  b:add_forcew_at_pointd(d * 1e-6, p)
+  b:update(1)
+  b:get_pointd_velocityw(p, v)
+  T.rnear(v:dot(d) / 1e-6, b:inv_mass_at_pointd(p, d), 1e-6, 'acceleration per newton')
+  T.eq(unit_body{fixed = true}:inv_mass_at_pointd(p, d), 0, 'fixed: infinite mass')
+end)
+
 T.test('constant torque: dw/dt = torque / I', function()
   local b = unit_body()
   steps(b, 1000, 0.001, function(b) b.torque:set(0, 0, 1) end)

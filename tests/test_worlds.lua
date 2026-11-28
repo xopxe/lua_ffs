@@ -14,8 +14,8 @@ local function run ( w, seconds, dt )
     w:step(dt)
   end
   for _, b in ipairs(w.bodies) do
-    T.finite(b.position, b.name .. ' position')
-    T.finite(b.velocity, b.name .. ' velocity')
+    T.finite(b.position, tostring(b.name) .. ' position')
+    T.finite(b.velocity, tostring(b.name) .. ' velocity')
   end
 end
 
@@ -132,10 +132,15 @@ T.test('worlds without a data file write nothing', function()
   end
 end)
 
--- known bugs ---------------------------------------------------------------
-
-T.xfail('flight survives hitting the water', 'wing in water density, explicit integration overshoots', function()
-  run(load('world/flight.lua'), 25)
+T.test('flight survives hitting the water', function()
+  -- the glide ends in the sea at ~20 s: water forces ~850 times the air's
+  for _, dt in ipairs{0.005, 0.001} do
+    local w = load('world/flight.lua')
+    run(w, 25, dt)
+    local a = w.bodies.avion
+    T.ok(a.position[3] < 0, 'in the water, z = ' .. a.position[3])
+    T.ok(a.velocity:norm() < 2, 'stopped by the water, v = ' .. a.velocity:norm())
+  end
 end)
 
 T.test('a world does not inherit the previous one\'s medium', function()
@@ -175,7 +180,42 @@ T.test('worlds loaded together keep their own world and medium', function()
   T.ok(w1.bodies[1].velocity[1] > 0.3, 'balloon vx = ' .. w1.bodies[1].velocity[1])
 end)
 
-T.xfail('loader.load_body', 'calls import_body{filename} with no params', function()
+T.test('loader.load_body builds a body on its own', function()
   T.reset_modules()
-  T.quiet(require('loader').load_body, 'objects/tenis_ball.lua')
+  local loader = require('loader')
+  local b = T.quiet(loader.load_body, 'objects/tenis_ball.lua')
+  T.eq(b.name, 'tennis_ball', 'the file\'s name')
+  T.ok(b.forces.f1 and b.forces.d1, 'forces registered by name')
+  T.ok(b.forces.f1.medium, 'forces have a medium')
+  b = T.quiet(loader.load_body, 'objects/tenis_ball.lua', {name = 'x', position = require('fsim.vec3').new{0, 0, 3}})
+  T.eq(b.name, 'x')
+  T.vnear(b.position, {0, 0, 3})
+  -- it floats on its own
+  for _ = 1, 2000 do
+    b:apply_forces(0, 0.005)
+    b:update(0.005)
+  end
+  T.ok(b.position[3] > -0.1 and b.position[3] < 0.1, 'floats: z = ' .. b.position[3])
+end)
+
+T.test('IMPORT_BODY without a name: an anonymous body', function()
+  local path = os.tmpname()
+  local f = assert(io.open(path, 'w'))
+  f:write([[
+bodies = {
+  IMPORT_BODY('objects/tenis_ball.lua', { position = V3{0, 0, 1} }),
+  IMPORT_BODY('objects/tenis_ball.lua'),
+  IMPORT_BODY('objects/tenis_ball.lua', { name = 'named' }),
+}
+]])
+  f:close()
+  local ok, w = pcall(load, path)
+  os.remove(path)
+  T.ok(ok, tostring(w))
+  T.eq(#w.bodies, 3)
+  T.eq(w.bodies[1].name, nil, 'unnamed')
+  T.eq(w.bodies[2].name, nil, 'unnamed')
+  T.eq(w.bodies.named, w.bodies[3])
+  T.eq(w.bodies.tennis_ball, nil, 'the file\'s name is not used')
+  run(w, 1)
 end)

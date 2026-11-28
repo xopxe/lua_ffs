@@ -16,7 +16,7 @@ bodies = {
 --[[
 forces = {
   {
-    class = 'forces.get_spring_w',
+    class = 'forces.get_spring',
     params = {
       name = 'spring1',
       body1 = BODY_FROM_NAME'b1',

@@ -70,6 +70,8 @@ T.test('placement shifts the bounding box', function()
   local e = shape('cube', {size = 2, mass = 1, placement = vec3.new{10, 0, 0}})
   T.vnear(e.bbox.min, {9, -1, -1})
   T.vnear(e.bbox.max, {11, 1, 1})
+  T.vnear(e.bbox.center, {10, 0, 0}, 0, 'center moves too')
+  T.vnear(e.bbox.scale, {2, 2, 2})
 end)
 
 T.test('tensor carries its inverse', function()
@@ -130,4 +132,17 @@ T.test('from_elements: bounding box covers all elements', function()
   }
   T.vnear(e.bbox.min, {-6, -1, -1})
   T.vnear(e.bbox.max, {6, 1, 4})
+  T.vnear(e.bbox.center, {0, 0, 1.5})
+end)
+
+T.test('from_elements: update() rebuilds the bounding box', function()
+  local params = {size = 2, mass = 1, placement = vec3.new{5, 0, 0}}
+  local moving = shape('cube', params)
+  local e = from_elements{ shape('cube', {size = 2, mass = 1}), moving }
+  T.vnear(e.bbox.max, {6, 1, 1})
+  params.placement = vec3.new{2, 0, 0}
+  moving.update()
+  e.update()
+  T.vnear(e.bbox.max, {3, 1, 1}, 0, 'shrinks with the element')
+  T.vnear(e.offset, {-1, 0, 0}, 1e-12)
 end)
