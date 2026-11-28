@@ -11,6 +11,7 @@ local sin	= math.sin
 local cos	= math.cos
 local abs = math.abs
 local sqrt = math.sqrt
+local atan2 = math.atan -- two-argument form, Lua 5.3+
 local PI = math.pi
 local EPS =  1e-8 --1e-16;
 
@@ -150,10 +151,13 @@ M.foil.wing = function ( f )
   local medium = assert(f.medium, 'a force needs the medium it is in')
   --assert(f.surface)
   assert(f.body)
-  assert(f.series or f.params)
 
   f.center_of_pressure = f.center_of_pressure or vec3.new{0,0,0} -- in f.body coordinates
-  f.normal = f.normal or vec3.new{0,0,1} -- in f.body coordinates
+  -- the wing's axes, in f.body coordinates: normal points to the side where
+  -- lift goes in normal flight, forward along the chord to the leading edge
+  f.normal = vec3.normalize(f.normal or vec3.new{0,0,1})
+  f.forward = vec3.normalize(f.forward or vec3.new{1,0,0})
+  assert(abs(vec3.dot(f.normal, f.forward)) < 1e-6, 'a wing\'s forward must be perpendicular to its normal')
   f.area = f.area or 1
   f.span = f.span or 1
   f.chord = f.chord or f.area / f.span
@@ -161,10 +165,12 @@ M.foil.wing = function ( f )
   f.lift_multiplier   = f.lift_multiplier or 1.0
   f.drag_multiplier   = f.drag_multiplier or 1.0
   f.efficiency_factor = f.efficiency_factor or 1.0
-  
+
+  -- polar module and its profile (each module has a default profile)
+  f.aero_data = f.aero_data or 'polar_generator'
   local generator = require('fsim.'..f.aero_data)
   local aero_data = generator.get_aerodata(f.aero_data_params)
-  
+
   -- computation results
   f.aoa = 0
   f.relvel = vec3.new{0.0,0.0,0.0}
@@ -174,6 +180,8 @@ M.foil.wing = function ( f )
   f.F = vec3.new{0.0,0.0,0.0}
   local local_velocity = vec3.new{0.0,0.0,0.0}
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
+  local forwardw = vec3.new{0.0,0.0,0.0}
+  local spanw = vec3.new{0.0,0.0,0.0}
 
   f.apply = function ( now )
     local lift, drag, relvel = f.lift, f.drag, f.relvel
@@ -198,25 +206,29 @@ M.foil.wing = function ( f )
 
     -- TODO deflect normal for control surfaces here
     f.body:transform_direction_dw(f.normal, f.normalw)
+    f.body:transform_direction_dw(f.forward, forwardw)
+    f.normalw:cross(forwardw, spanw)
 
+    -- direction of the flow past the wing
     relvel:unm( drag )
     drag:div_scalar( sqrt(relvel_norm_sq), drag ) --normalize
 
-    -- lift is always perpendicular to drag
-    --lift = drag:cross(f.normal, lift):cross(f.drag, lift):normalize(lift)
-    drag:cross(f.normalw, lift)
-    lift:cross(drag, lift)
+    -- angle of attack over the whole circle, as the polars cover it: 0 with
+    -- the flow along the chord from the leading edge, ±180º from the trailing
+    -- edge, positive with the flow coming from the normal's side
+    f.aoa = atan2( drag:dot(f.normalw), -drag:dot(forwardw) )
+
+    -- lift is perpendicular to the flow and to the span, with the polars'
+    -- sign convention: towards the normal at aoa 0, away from it at ±180º
+    spanw:cross(drag, lift)
     local lift_norm_sq = lift:norm_sq()
     if lift_norm_sq > EPS then
       lift:div_scalar( sqrt(lift_norm_sq), lift ) --normalize
     else
-      lift:set(0.0, 0.0, 0.0) -- flow along the normal: lift direction undefined
+      lift:set(0.0, 0.0, 0.0) -- flow along the span: no lift
     end
 
-    local sin_aoa = drag:dot(f.normalw)
-    if sin_aoa > 1.0 then sin_aoa = 1.0 elseif sin_aoa < -1.0 then sin_aoa = -1.0 end
-    f.aoa = math.asin( sin_aoa )
-    local ro = localmedium.density_pressure_temperature( pos ) 
+    local ro = localmedium.density_pressure_temperature( pos )
 
     local Cl, Cd, Cm = aero_data.sample( f.aoa )
 
