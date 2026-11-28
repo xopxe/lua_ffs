@@ -11,9 +11,6 @@ M.new = function ( p )
 end
 
 M.set = function ( p, x, y, z)
-  if not p then 
-    print '!'
-  end
   p[1], p[2], p[3] = x, y, z
   return p
 end
