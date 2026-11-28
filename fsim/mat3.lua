@@ -56,7 +56,7 @@ M.diag = function ( m )
 end
 
 M.row = function (m,i)
-  return vec3.new{m[i], m[i+3], m[i+6]}
+  return vec3.new{m[3*i-2], m[3*i-1], m[3*i]}
 end
 
 M.transpose = function ( m, out )
@@ -121,16 +121,16 @@ end
 
 M.div_component = function ( a, b, out )
   out = out or M.new()
-  return M.set( out,     
-    a[1]*b[1], a[2]*b[2], a[3]*b[3],
-    a[4]*b[4], a[5]*b[5], a[6]*b[6],
-    a[7]*b[7], a[8]*b[8], a[9]*b[9]
+  return M.set( out,
+    a[1]/b[1], a[2]/b[2], a[3]/b[3],
+    a[4]/b[4], a[5]/b[5], a[6]/b[6],
+    a[7]/b[7], a[8]/b[8], a[9]/b[9]
   )
 end
 
 -- dot product is '^'
 M.dot_vec = function ( m, v, out )
-  out = out or M.new()
+  out = out or vec3.new()
   local v1,v2,v3 = v[1],v[2],v[3]
   return vec3.set( out, 
     m[1]*v1+m[2]*v2+m[3]*v3, 
@@ -221,6 +221,7 @@ M.__pow = function (a, b)
   end
 end
 M.__eq = M.eq
-M.__unm = M.unm
+-- Lua passes the operand twice to __unm: M.unm would take the copy as out
+M.__unm = function ( p ) return M.unm(p) end
 
 return M
