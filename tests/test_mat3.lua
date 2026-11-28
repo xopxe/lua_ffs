@@ -58,24 +58,30 @@ T.test('operators', function()
   T.ok(A == mat3.new{2, -1, 0, 1, 3, 2, 0, 1, 4})
 end)
 
--- known bugs ---------------------------------------------------------------
-
-T.xfail('div_component divides', 'mat3.div_component multiplies', function()
-  local r = mat3.div_component(mat3.new{1, 1, 1, 1, 1, 1, 1, 1, 1}, mat3.new{2, 2, 2, 2, 2, 2, 2, 2, 2})
-  T.vnear(r, {0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5})
+T.test('div_component divides', function()
+  local r = mat3.div_component(mat3.new{1, 2, 3, 4, 5, 6, 7, 8, 9}, mat3.new{2, 2, 2, 2, 2, 2, 2, 2, 2})
+  T.vnear(r, {0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5})
+  local B = mat3.new{1, 2, 3, 4, 5, 6, 7, 8, 9}
+  T.vnear(B / B, {1, 1, 1, 1, 1, 1, 1, 1, 1}, 0, 'operator /')
 end)
 
-T.xfail('dot_vec returns a vec3', 'default out is mat3.new()', function()
+T.test('dot_vec returns a vec3', function()
   local r = mat3.new_identity():dot_vec(vec3.new{1, 2, 3})
   T.eq(getmetatable(r), vec3)
+  T.eq(#r, 3)
+  T.vnear(r + vec3.new{1, 1, 1}, {2, 3, 4}, 0, 'usable as a vec3')
 end)
 
-T.xfail('-m does not modify m', '__unm = M.unm, and Lua passes the operand twice, so it is used as out', function()
+T.test('-m does not modify m', function()
   local m = A:clone()
-  local _ = -m
+  local n = -m
   T.vnear(m, A)
+  T.vnear(n, {-2, 1, 0, -1, -3, -2, 0, -1, -4})
 end)
 
-T.xfail('row(i) returns row i', 'row() returns column i', function()
-  T.vnear(mat3.new{1, 2, 3, 4, 5, 6, 7, 8, 9}:row(1), {1, 2, 3})
+T.test('row(i) returns row i', function()
+  local m = mat3.new{1, 2, 3, 4, 5, 6, 7, 8, 9}
+  T.vnear(m:row(1), {1, 2, 3})
+  T.vnear(m:row(2), {4, 5, 6})
+  T.vnear(m:row(3), {7, 8, 9})
 end)

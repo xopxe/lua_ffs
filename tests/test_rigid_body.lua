@@ -63,6 +63,18 @@ T.test('fixed body does not move', function()
   T.vnear(b.position, {0, 0, 0})
 end)
 
+T.test('fixed body: forces do not pile up', function()
+  local b = unit_body{fixed = true}
+  steps(b, 10, 0.1, function(b) b:add_forcew_at_pointd(vec3.new{5, 0, 0}, vec3.new{0, 1, 0}) end)
+  T.vnear(b.force, {0, 0, 0})
+  T.vnear(b.torque, {0, 0, 0})
+  -- once released, it only feels the forces of the step
+  b.fixed = false
+  b:add_forcew_at_pointd(vec3.new{2.5, 0, 0})
+  b:update(1)
+  T.vnear(b.velocity, {1, 0, 0}, 1e-12)
+end)
+
 T.test('constant torque: dw/dt = torque / I', function()
   local b = unit_body()
   steps(b, 1000, 0.001, function(b) b.torque:set(0, 0, 1) end)
