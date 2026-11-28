@@ -26,7 +26,6 @@ forces = {
     class = 'fluid.foil.wing',
     params = {
       name = 'wing',
-      params = {},
       
       aero_data = 'polar_generator', aero_data_params = 'SYMMETRICAL',
       --aero_data = 'polar_db', aero_data_params = 'AIRFOIL_PREP',
@@ -41,7 +40,6 @@ forces = {
     class = 'fluid.foil.wing',
     params = {
       name = 'aileron',
-      params = {},
       
       aero_data = 'polar_generator', aero_data_params = 'SYMMETRICAL',
       --aero_data = 'polar_db', aero_data_params = 'AIRFOIL_PREP',
