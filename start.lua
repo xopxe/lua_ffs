@@ -7,11 +7,11 @@ if profiler then profiler.setClock(get_time) end
 
 local loader = require 'loader'
 
-local w = loader.load_world('world/sea.lua')
+--local w = loader.load_world('world/sea.lua')
 --local w = loader.load_world('world/sea_flat.lua')
 --local w = loader.load_world('world/pendulum.lua')
 --local w = loader.load_world('world/drop.lua')
---local w = loader.load_world('world/balloon.lua')
+local w = loader.load_world('world/balloon.lua')
 --local w = loader.load_world('world/flight.lua')
 
 if w.init then w.init() end -- e.g. opens the world's data file
