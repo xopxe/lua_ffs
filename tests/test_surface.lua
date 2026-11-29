@@ -35,6 +35,19 @@ T.test('wavetrain_generate: generator and params are optional', function()
   T.raises(function() surface.wavetrain_generate('nope') end, 'unknown surface generator: nope')
 end)
 
+T.test('wavetrain_generate keeps the waves params lists', function()
+  for _, generator in ipairs{'sine_wave', 'powsine_wave'} do
+    local function listed () return { h0 = 0.5, K = 2, {amplitude = 0.2, length = 5, dir = 0.4} } end
+    local s = surface.wavetrain_generate(generator, listed())
+    T.eq(#s, 1, generator .. ': only the listed wave')
+    T.eq(s[1].amplitude, 0.2); T.eq(s[1].length, 5); T.eq(s[1].dir, 0.4)
+    local direct = surface[generator](listed())
+    for _, pt in ipairs{ {0, 0, 0}, {3.3, -1.2, 2.5}, {-7, 4, 11} } do
+      T.eq(s.height(pt[1], pt[2], pt[3]), direct.height(pt[1], pt[2], pt[3]), generator .. ': as the wave model alone')
+    end
+  end
+end)
+
 T.test('flat surface', function()
   local s = surface.flat{h0 = 2}
   local h, n = s.height(1, 2, 3)

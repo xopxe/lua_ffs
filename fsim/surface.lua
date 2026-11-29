@@ -11,7 +11,10 @@ local PIx2 = PI*2
 local g_accel = -9.8 --m/sec^2
 
 -- generator: the name of a surface below, 'flat' if not given; p: its
--- params, all optional
+-- params, all optional. The waves are the ones p lists (p[1], p[2]...), as
+-- given; if it lists none, a train of p.n of them: the first with
+-- p.amplitude, p.length and p.dir, each next one longer and lower, its
+-- direction off p.dir by up to p.ddir
 M.wavetrain_generate = function ( generator, p )
   local scaling_amplitude = 0.82
   local scaling_length = 1.18
@@ -19,13 +22,15 @@ M.wavetrain_generate = function ( generator, p )
   generator = generator or 'flat'
   assert(generator ~= 'wavetrain_generate' and M[generator], 'unknown surface generator: ' .. tostring(generator))
   p = p or {}
+  p.generator = generator
+  if #p > 0 then return M[generator](p) end
+
   p.amplitude = p.amplitude or 0.40
   p.length = p.length or 10.0
   p.dir = p.dir or 0.0
   p.ddir = p.ddir or 0.2
   p.n = p.n or 4
-  p.generator = generator
-  
+
   local stepness = p.amplitude/p.length
 
   local wave = {}
