@@ -77,11 +77,12 @@ forces = {
   --]]
 }
 
---[[
+-- the envelope (the payload is not drawn)
 model = {
   class = 'sphere',
   params = {
     scale = { diameter/2, diameter/2, diameter/2 },
+    placement = V3{0.0, 0.0, hang_length},
   }
 }
 
@@ -94,7 +95,6 @@ shader = {
     shininess = 32.0,
   }
 }
---]]
 
 gravity = true
 position = V3{0.0, 0.0, 0.0}

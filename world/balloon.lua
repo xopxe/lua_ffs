@@ -35,8 +35,8 @@ surface_shader = {
   class = 'uniform',
 }
 
--- the balloon has no model (one is drawn at the body's centre of mass, well
--- below the envelope), so its envelope and payload show as boxes
+-- boxes round the balloon and its inertia elements: they show the payload,
+-- which has no model (the sphere is the envelope)
 inertia_bbox_color = {1.0, 0.0, 0.0}
 
 -- far enough, and looking up enough, to keep the whole climb in view: the

@@ -22,9 +22,22 @@ local function vec3_from_world( v )
   return vec3(v[1], v[3], -v[2])
 end
 
--- bounding box centre, in design and world coordinates (fsim vectors)
+-- a point, in design and world coordinates (fsim vectors)
 local fvec3 = require("fsim.vec3")
-local bbox_centerd, bbox_centerw = fvec3.new{0.0, 0.0, 0.0}, fvec3.new{0.0, 0.0, 0.0}
+local pointd, pointw = fvec3.new{0.0, 0.0, 0.0}, fvec3.new{0.0, 0.0, 0.0}
+local ORIGIN = {0.0, 0.0, 0.0}
+
+-- the model matrix that draws a shape at the point p of body (in design
+-- coordinates: a model's placement, a bounding box's centre), turned with the
+-- body and scaled by scl
+local function model_matrix ( body, p, scl )
+  pointd:set(p[1], p[2], p[3])
+  -- design to world: shifts by the centre of gravity and rotates with the body
+  body:get_pointd_positionw(pointd, pointw)
+  local o = body.orientation
+  local rot = glmath.quat(o[4], o[1], o[2], o[3]):mat4()
+  return translate(vec3(pointw[1], pointw[2], pointw[3])) * rot * scale(scl[1], scl[2], scl[3])
+end
 
 local SCR_WIDTH, SCR_HEIGHT = 800, 600
 
@@ -201,11 +214,9 @@ M.display = function ( w )
     shaders[shader_class].prepare_scene( w, SCR_WIDTH, SCR_HEIGHT )
     for ib=1, #blist do
       local body = blist[ib]
-      local pos = vec3( body.position[1], body.position[2], body.position[3])
-      local rot = glmath.quat(body.orientation[4],
-        body.orientation[1],body.orientation[2],body.orientation[3]):mat4()
-      local scl = body.model.params.scale or {1.0}
-      local model = translate(pos) * rot * scale(scl[1],scl[2],scl[3])
+      local params = body.model.params
+      -- placement: where the model's centre goes, in design coordinates
+      local model = model_matrix(body, params.placement or ORIGIN, params.scale or {1.0})
 
       shaders[shader_class].prepare_model( model, (body.shader or DEFAULT_SHADER).parameters )
       shapes[body.model.class]:draw()
@@ -214,15 +225,7 @@ M.display = function ( w )
 
   -- bounding boxes for inertia elements and forces, defined in design space
   local function draw_bbox_body ( body, element, color )
-    local center = element.bbox.center -- in design coordinates
-    bbox_centerd:set(center[1], center[2], center[3])
-    -- design to world: shifts by the centre of gravity and rotates with the body
-    body:get_pointd_positionw(bbox_centerd, bbox_centerw)
-    local pos = vec3(bbox_centerw[1], bbox_centerw[2], bbox_centerw[3])
-    local rot = glmath.quat(body.orientation[4],
-      body.orientation[1],body.orientation[2],body.orientation[3]):mat4()
-    local scl = assert(element.bbox.scale)
-    local model = translate(pos) * rot * scale(scl[1],scl[2],scl[3])
+    local model = model_matrix(body, element.bbox.center, assert(element.bbox.scale))
     shaders['bbox'].prepare_model( model, color )
     shapes['bbox']:draw()
   end
