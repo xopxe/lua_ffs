@@ -157,7 +157,10 @@ M.drag_shape.projectile = function ( s ) --made up
     end
 
     s.body:transform_direction_dw(s.forward, forwardw)
+    -- angle between the flow and the axis, whichever end goes first: the
+    -- shape is the same seen from either end
     local aoa = vec3.angle( relvel, forwardw )
+    if aoa > 0.5*PI then aoa = PI - aoa end
 
     local Cd
     if aoa > stall_angle then

@@ -307,6 +307,20 @@ T.test('projectile without forward uses the default', function()
   T.vnear({b.force[2], b.force[3]}, {0, 0}, 1e-12, 'aligned: drag along the flow')
 end)
 
+T.test('projectile: the same drag tail first as nose first', function()
+  -- the shape is the same seen from either end: what counts is the flow's
+  -- angle to the axis, not which end it meets
+  local function drag ( vx, vy )
+    local b = body{position = vec3.new{0, 0, 100}, velocity = vec3.new{vx, vy, 0}}
+    fluid.drag_shape.projectile{medium = medium, body = b, width = 0.5, length = 4}.apply(0)
+    return b.force
+  end
+  T.vnear(drag(-10, 0), {0.5 * rho_air(100) * 100 * 0.1 * 0.25, 0, 0}, 1e-9, 'tail first: Cd_min, width^2')
+  local c, s = 10 * math.cos(math.rad(10)), 10 * math.sin(math.rad(10))
+  local nose, tail = drag(c, s), drag(-c, s)
+  T.vnear(tail, {-nose[1], nose[2], 0}, 1e-9, '10 deg off the axis, either end')
+end)
+
 -- stiff fluid forces ---------------------------------------------------------
 
 T.test('drag in water stays stable with a large step (implicit drag)', function()
