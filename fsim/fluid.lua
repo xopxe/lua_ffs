@@ -105,8 +105,6 @@ M.drag_shape.projectile = function ( s ) --made up
 
   s.length = s.length or 6
   s.width = s.width or 1
-
-  s.length2 = s.length^2
   s.width2 = s.width^2
 
   -- computation results

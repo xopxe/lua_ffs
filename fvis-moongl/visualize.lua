@@ -139,7 +139,7 @@ M.init = function ( conf )
       local xoffset = xpos - last_x
       local yoffset = last_y - ypos -- reversed since y-coordinates go from bottom to top
       last_x, last_y = xpos, ypos
-      camera:process_mouse(xoffset, yoffset, false) --true)
+      camera:process_mouse(xoffset, yoffset, true)
     end)
 
   glfw.set_scroll_callback(window, function(window, xoffset, yoffset)
