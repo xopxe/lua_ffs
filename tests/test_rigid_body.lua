@@ -92,6 +92,64 @@ T.test('inv_mass_at_pointd: 1/m + (r x d)^2 / I', function()
   T.eq(unit_body{fixed = true}:inv_mass_at_pointd(p, d), 0, 'fixed: infinite mass')
 end)
 
+-- stiff fluid forces ---------------------------------------------------------
+
+local O = vec3.new{0, 0, 0}
+
+T.test('fluid force alone: drag scaled by 1/(1 + dt R), lift by 1/max(1, dt R)', function()
+  -- 10 N at the centre (m = 2.5), vanishing once the point gains 2 m/s along
+  -- it: C = 5 N s/m, R = C/m = 2 /s
+  local function step ( add, dt )
+    local b = unit_body()
+    add(b, X * 10, O, 2)
+    T.vnear(b.force, {10, 0, 0}, 0, 'added as is until update')
+    b:update(dt)
+    return b.velocity[1] * 2.5 / dt  -- the force applied
+  end
+  T.near(step(rbody.add_dragw_at_pointd, 0.5), 10 / 2, 1e-12, 'drag, dt R = 1')
+  T.near(step(rbody.add_dragw_at_pointd, 0.01), 10 / 1.02, 1e-12, 'drag, dt R = 0.02')
+  T.near(step(rbody.add_liftw_at_pointd, 2), 10 / 4, 1e-12, 'lift, dt R = 4: just onto the reach')
+  T.near(step(rbody.add_liftw_at_pointd, 0.25), 10, 1e-12, 'lift, dt R = 0.5: as is')
+  T.near(step(function(b, F, p) b:add_dragw_at_pointd(F, p) end, 10), 10, 1e-12, 'no reach: as is')
+end)
+
+T.test('fluid forces that push each other\'s points add up, others keep their own', function()
+  -- two lifts at the centre of the unit body, each alone at dt R = 2 (scaled
+  -- by 1/2). Along one line each pushes the other's point as much as its own:
+  -- each counts both (1/4), so together they reach just where one alone does.
+  -- Across each other they do not, and each keeps its own.
+  local function lifts ( d1, d2 )
+    local b = unit_body()
+    b:add_liftw_at_pointd(d1 * 10, O, 2)
+    b:add_liftw_at_pointd(d2 * 10, O, 2)
+    b:update(1)
+    return b.velocity
+  end
+  T.vnear(lifts(X, X), {2, 0, 0}, 1e-12, 'along one line')
+  T.vnear(lifts(X, vec3.new{0, 1, 0}), {2, 2, 0}, 1e-12, 'across each other')
+  -- through rotation too: at opposite ends of a lever, pushed the same way,
+  -- each one's push turns the body against the other's (K = 1/m - r^2/I)
+  local b = unit_body()
+  b:add_liftw_at_pointd(Z * 10, vec3.new{0.5, 0, 0}, 2)
+  b:add_liftw_at_pointd(Z * 10, vec3.new{-0.5, 0, 0}, 2)
+  local K, Kij = 1/2.5 + 0.25, math.abs(1/2.5 - 0.25)
+  local k = 1 / (5 * (K + Kij))  -- dt = 1, C = 5
+  b:update(1)
+  T.rnear(b.velocity[3], k * 20 / 2.5, 1e-12, 'coupled through the body\'s rotation')
+end)
+
+T.test('fluid forces do not pile up, also on a fixed body', function()
+  for _, fixed in ipairs{true, false} do
+    local b = unit_body{fixed = fixed}
+    steps(b, 3, 0.1, function(b) b:add_dragw_at_pointd(vec3.new{-1, 0, 0}, vec3.new{0, 1, 0}, 1) end)
+    b.fixed = false
+    local v, w = b.velocity:clone(), b.angular_velocity:clone()
+    b:update(0.1) -- with no force
+    T.vnear(b.velocity, v, 0, (fixed and 'fixed' or 'free') .. ': velocity')
+    T.vnear(b.angular_velocity, w, 0, (fixed and 'fixed' or 'free') .. ': angular velocity')
+  end
+end)
+
 T.test('constant torque: dw/dt = torque / I', function()
   local b = unit_body()
   steps(b, 1000, 0.001, function(b) b.torque:set(0, 0, 1) end)

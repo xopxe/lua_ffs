@@ -100,9 +100,105 @@ M.add_forcew_at_pointd = function ( b, force, point )
   end
 end
 
-M.apply_forces = function ( b, now, dt )
+-- Fluid forces are stiff: in water, or on a light body, one explicit step can
+-- push a point past where the force on it vanishes, so the next step pushes
+-- back as hard or harder, and the simulation diverges (e.g. a plane hitting
+-- the sea). So each fluid force F comes with its reach u: how much its point's
+-- velocity along F must change for F to vanish (for drag, the point's speed
+-- through the fluid), and pushes like a damper C = |F|/u. Fluid forces are
+-- added to force and torque as they come, and update scales each one:
+-- * drag, which slows a point down, by 1/(1 + dt*R): the linearly implicit
+--   Euler step of quadratic drag, which never more than stops the point, and
+--   is ~1 when the step resolves the force
+-- * lift, which turns the flow at a point towards an angle with no lift, by
+--   1/max(1, dt*R): as is, unless the step would turn the flow past it
+-- with R = sum over the body's fluid forces j of sqrt(C*Cj)*|Kj|, Kj the
+-- change of the point's velocity along F per unit impulse of force j (along
+-- it, at its point). Alone, R = C*K is 1 over the time F would take to get its
+-- point there. Forces that move each other's points add up (two halves of a
+-- wing act as the whole), so no combination of them overshoots either: diag(R)
+-- dominates the matrix of sqrt(Ci*Cj)*Kij. Forces that barely move each
+-- other's points (as a plane's wing and tail) keep about their own.
+local function add_stiff ( b, force, point, reach, lift )
+  local stiff = b.stiff
+  local n = stiff.n + 1
+  local e = stiff[n]
+  if not e then
+    e = { fw = vec3.new{0.0,0.0,0.0}, fd = vec3.new{0.0,0.0,0.0}, r = vec3.new{0.0,0.0,0.0},
+      dir = vec3.new{0.0,0.0,0.0}, rxd = vec3.new{0.0,0.0,0.0}, irxd = vec3.new{0.0,0.0,0.0} }
+    stiff[n] = e
+  end
+  stiff.n = n
+  force:clone( e.fw )
+  point:add( b.inertia.offset, e.r )
+  b:transform_direction_wd( force, e.fd )
+  e.C = math.sqrt(e.fd:norm_sq()) / (reach or math.huge)
+  e.lift = lift
+  b.force:add( force, b.force )
+  vec3.cross( e.r, e.fd, torqued )
+  b.torque:add( torqued, b.torque )
+end
+
+-- scales the fluid forces, already in force and torque, as above
+local function limit_stiff ( b, dt )
+  local stiff = b.stiff
+  local n = stiff.n
+  stiff.n = 0
+  if b.fixed or n == 0 then return end
+  local inv_mass, inv_tensor = 1.0/b.inertia.mass, b.inertia.tensor.inverse
+  for i = 1, n do
+    local e = stiff[i]
+    local Fn = math.sqrt(e.fd:norm_sq())
+    if Fn > 0.0 then e.fd:div_scalar( Fn, e.dir ) else e.dir:set(0.0, 0.0, 0.0) end
+    vec3.cross( e.r, e.dir, e.rxd )
+    inv_tensor:dot_vec( e.rxd, e.irxd )
+    e.sqrtC = math.sqrt(e.C)
+    e.R = 0.0
+  end
+  -- R, a pair at a time (Kij = Kji)
+  for i = 1, n do
+    local ei = stiff[i]
+    if ei.C > 0.0 then
+      local d, rxd = ei.dir, ei.rxd
+      for j = i, n do
+        local ej = stiff[j]
+        if ej.C > 0.0 then
+          local dj, irxdj = ej.dir, ej.irxd
+          local K = (d[1]*dj[1] + d[2]*dj[2] + d[3]*dj[3])*inv_mass
+            + rxd[1]*irxdj[1] + rxd[2]*irxdj[2] + rxd[3]*irxdj[3]
+          local x = ei.sqrtC*ej.sqrtC*math.abs(K)
+          ei.R = ei.R + x
+          if j ~= i then ej.R = ej.R + x end
+        end
+      end
+    end
+  end
+  for i = 1, n do
+    local e = stiff[i]
+    local k
+    if e.lift then k = 1.0/math.max(1.0, dt*e.R) else k = 1.0/(1.0 + dt*e.R) end
+    if k ~= 1.0 then
+      b.force:add_scaled( e.fw, k-1.0, b.force )
+      vec3.cross( e.r, e.fd, torqued )
+      b.torque:add_scaled( torqued, k-1.0, b.torque )
+    end
+  end
+end
+
+-- drag force in world space, point in design space, reach as above: > 0, or
+-- nil when no push along the force makes it vanish
+M.add_dragw_at_pointd = function ( b, force, point, reach )
+  add_stiff( b, force, point, reach, false )
+end
+
+-- lift force in world space, point in design space, reach as above
+M.add_liftw_at_pointd = function ( b, force, point, reach )
+  add_stiff( b, force, point, reach, true )
+end
+
+M.apply_forces = function ( b, now )
   for i=1, #b.forces do
-    b.forces[i].apply( now, dt )
+    b.forces[i].apply( now )
   end
 end
 
@@ -133,12 +229,15 @@ M.new = function ( b )
   b.accel = b.accel or vec3.new{0.0,0.0,0.0} -- body space (m/sec^2)
   b.angular_velocity = b.angular_velocity or vec3.new{0.0,0.0,0.0} -- body space, (rad/second)
 
+  b.stiff = { n = 0 } -- this step's fluid forces, see add_stiff
+
   setmetatable( b, M )
   return b
 end
 
 local rtemp = vec3.new{0.0,0.0,0.0} --temporal
 M.update = function ( b, dt )
+  limit_stiff( b, dt )
   if b.fixed then
     -- forces on a fixed body are ignored, but must not pile up
     b.force:set(0,0,0)

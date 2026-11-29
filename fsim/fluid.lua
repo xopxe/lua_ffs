@@ -11,6 +11,7 @@ local sin	= math.sin
 local cos	= math.cos
 local abs = math.abs
 local sqrt = math.sqrt
+local tan = math.tan
 local atan2 = math.atan -- two-argument form, Lua 5.3+
 local PI = math.pi
 local EPS =  1e-8 --1e-16;
@@ -22,21 +23,41 @@ local function parabolic_interpolator(y1, x2,y2)
   end
 end
 
--- Factor for a fluid force F pushing point pointd of body, which moves at
--- speed relative to the fluid. Fluid forces are stiff: in water, or on a
--- light body, an explicit step can push the point past the fluid's own speed,
--- so the next step pushes back harder, and the simulation diverges (e.g. a
--- plane hitting the sea). Scaling F by 1/(1 + |F| dt / (m |v|)), with m the
--- body's effective mass at the point along F, is the linearly implicit Euler
--- step of quadratic drag: it never more than stops the point, and is ~1 when
--- the step resolves the force. Without dt (a force applied by hand) it is 1.
-local dirw = vec3.new{0.0,0.0,0.0} --temp
-local function implicit_factor ( body, F, pointd, speed, dt )
-  if not dt then return 1.0 end
-  local Fn = sqrt(F:norm_sq())
-  if Fn <= EPS or speed <= EPS then return 1.0 end
-  F:div_scalar(Fn, dirw)
-  return 1.0 / (1.0 + Fn*dt*body:inv_mass_at_pointd(pointd, dirw)/speed)
+-- Fluid forces are stiff, so they are added to their body with their reach:
+-- how much their point's velocity along them must change for them to vanish,
+-- and the body limits them (see fsim.rigid_body). For drag, the point's speed
+-- through the fluid.
+
+-- the angles of attack, in [-pi, pi), where a polar's lift changes sign:
+-- found once, scanning the circle, then refined by bisection
+local SCAN_STEPS = 720 -- every 0.5 deg
+local function zero_lift_angles ( aero_data )
+  local function Cl ( aoa ) return (aero_data.sample((aoa + PI) % (2*PI) - PI)) end
+  local step = 2*PI/SCAN_STEPS
+  -- start from an angle with lift, and go round back to it
+  local a0
+  for k = 0, SCAN_STEPS-1 do
+    if Cl(-PI + k*step) ~= 0.0 then a0 = -PI + k*step break end
+  end
+  local zeros = {}
+  if not a0 then return zeros end -- no lift anywhere
+  local a, cla = a0, Cl(a0)
+  for k = 1, SCAN_STEPS do
+    local b = a0 + k*step
+    local clb = Cl(b)
+    if clb ~= 0.0 then
+      if cla*clb < 0.0 then
+        local lo, hi = a, b
+        for _ = 1, 50 do
+          local mid = 0.5*(lo + hi)
+          if Cl(mid)*cla > 0.0 then lo = mid else hi = mid end
+        end
+        zeros[#zeros+1] = (0.5*(lo + hi) + PI) % (2*PI) - PI
+      end
+      a, cla = b, clb
+    end
+  end
+  return zeros
 end
 
 local function drag_force ( ro, velocity, Cd, A, out )
@@ -71,7 +92,7 @@ M.drag_shape.sphere = function ( s )
   local CD = 0.47  -- https://en.wikipedia.org/wiki/Drag_coefficient
   local area = PI * s.radius^2
 
-  s.apply = function ( now, dt )
+  s.apply = function ( now )
     s.body:get_pointd_positionw(s.placement, pos)
     local surface_h = medium.surface.height(pos[1], pos[2], now)
     local localmedium
@@ -89,8 +110,7 @@ M.drag_shape.sphere = function ( s )
 
     local ro = localmedium.density_pressure_temperature( pos )
     drag_force( ro, relvel, CD, area, drag )
-    drag:mul_scalar( implicit_factor(s.body, drag, s.placement, sqrt(relvel:norm_sq()), dt), drag )
-    s.body:add_forcew_at_pointd( drag, s.placement )
+    s.body:add_dragw_at_pointd( drag, s.placement, sqrt(relvel:norm_sq()) )
   end
   return s
 end
@@ -119,7 +139,7 @@ M.drag_shape.projectile = function ( s ) --made up
   local stall_angle = math.rad(20)
   local cuadratic_cd = parabolic_interpolator(Cd_min, stall_angle, Cd_max )
 
-  s.apply = function ( now, dt )
+  s.apply = function ( now )
     s.body:get_pointd_positionw(s.placement, pos)
     local localmedium
     local surface_h = medium.surface.height(pos[1], pos[2], now)
@@ -152,8 +172,7 @@ M.drag_shape.projectile = function ( s ) --made up
 
     local ro = localmedium.density_pressure_temperature( pos )
     drag_force( ro, relvel, Cd, area, drag )
-    drag:mul_scalar( implicit_factor(s.body, drag, s.placement, sqrt(relvel:norm_sq()), dt), drag )
-    s.body:add_forcew_at_pointd( drag, s.placement )
+    s.body:add_dragw_at_pointd( drag, s.placement, sqrt(relvel:norm_sq()) )
 
   end
   return s
@@ -185,6 +204,20 @@ M.foil.wing = function ( f )
   f.aero_data = f.aero_data or 'polar_generator'
   local generator = require('fsim.'..f.aero_data)
   local aero_data = generator.get_aerodata(f.aero_data_params)
+  local zeros = zero_lift_angles(aero_data) -- so the polar must not change
+
+  -- how far lift turns the flow before it vanishes. Lift turns the flow
+  -- across the span, to lower angles of attack when positive and to higher
+  -- ones when negative, so towards the nearest zero of the polar that way
+  local function turn_to_zero ( aoa, Cl )
+    local turn = math.huge
+    for i = 1, #zeros do
+      local d
+      if Cl > 0.0 then d = (aoa - zeros[i]) % (2*PI) else d = (zeros[i] - aoa) % (2*PI) end
+      if d < turn then turn = d end
+    end
+    return turn
+  end
 
   -- computation results
   f.aoa = 0
@@ -192,22 +225,13 @@ M.foil.wing = function ( f )
   f.normalw = vec3.new{0.0,0.0,0.0}
   f.drag = vec3.new{0.0,0.0,0.0}
   f.lift = vec3.new{0.0,0.0,0.0}
-  f.F = vec3.new{0.0,0.0,0.0}
+  f.F = vec3.new{0.0,0.0,0.0} -- as computed: the body may scale it down
   local local_velocity = vec3.new{0.0,0.0,0.0}
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
   local forwardw = vec3.new{0.0,0.0,0.0}
   local spanw = vec3.new{0.0,0.0,0.0}
-  local next_flow = vec3.new{0.0,0.0,0.0}
 
-  -- the lift coefficient once the point is pushed by dv along the lift
-  -- (unit, in f.lift), the flow coming at speed (direction in f.drag)
-  local function Cl_after ( speed, dv )
-    f.drag:mul_scalar(speed, next_flow)
-    next_flow:add_scaled(f.lift, -dv, next_flow)
-    return (aero_data.sample(atan2( next_flow:dot(f.normalw), -next_flow:dot(forwardw) )))
-  end
-
-  f.apply = function ( now, dt )
+  f.apply = function ( now )
     local lift, drag, relvel = f.lift, f.drag, f.relvel
 
     f.body:get_pointd_positionw(f.center_of_pressure, pos)
@@ -262,36 +286,28 @@ M.foil.wing = function ( f )
 
     local speed = sqrt(relvel_norm_sq)
     local dynamic_pressure = 0.5 * relvel_norm_sq * ro * f.area
+    local L = Cl*dynamic_pressure*f.lift_multiplier
 
-    -- Lift is stiff too (in water, or on a light body), but it turns the
-    -- flow rather than slowing it, so implicit_factor does not hold it: a
-    -- step can push the wing across the flow past the zero-lift angle, the
-    -- next step pushes back as hard, and the wing swings from side to side,
-    -- step after step, pumping energy in. Lift always turns the flow towards
-    -- a zero of the lift curve, so the step is tried: if the full lift would
-    -- take the flow past one, the lift is scaled to take it just onto it.
-    -- A step that does not get there is left as is.
-    local kl = 1.0
-    if dt and lift_norm_sq > EPS and Cl ~= 0.0 then
-      -- the point's speed change along the lift in one step
-      local dv = dt * Cl*dynamic_pressure*f.lift_multiplier
-        * f.body:inv_mass_at_pointd(f.center_of_pressure, lift)
-      if Cl*Cl_after(speed, dv) < 0.0 then
-        -- bisect for the fraction of the step that reaches the zero
-        local lo, hi = 0.0, 1.0
-        for _ = 1, 20 do
-          local mid = 0.5*(lo + hi)
-          if Cl*Cl_after(speed, mid*dv) > 0.0 then lo = mid else hi = mid end
-        end
-        kl = lo
+    -- Lift is stiff too (in water, or on a light body): a step can push the
+    -- wing across the flow past the zero-lift angle, the next step pushes
+    -- back as hard, and the wing swings from side to side, step after step,
+    -- pumping energy in. Its reach: the speed the point must gain along the
+    -- lift to turn the flow onto that angle (it turns the flow's part across
+    -- the span). Lift can never turn the flow 90 deg, so beyond that, none.
+    local reach
+    if L ~= 0.0 then
+      local turn = turn_to_zero(f.aoa, Cl)
+      if turn < 0.5*PI then
+        reach = speed*sqrt(lift_norm_sq)*tan(turn)
+        if reach <= 0.0 then L = 0.0 end -- right at a zero
       end
     end
-    lift:mul_scalar(Cl*dynamic_pressure*f.lift_multiplier*kl, lift)
+    lift:mul_scalar(L, lift)
     drag:mul_scalar((Cd+induced_drag)*dynamic_pressure*f.drag_multiplier, drag)
-    drag:mul_scalar(implicit_factor(f.body, drag, f.center_of_pressure, speed, dt), drag)
 
     drag:add(lift, f.F)
-    f.body:add_forcew_at_pointd( f.F, f.center_of_pressure )
+    if L ~= 0.0 then f.body:add_liftw_at_pointd( lift, f.center_of_pressure, reach ) end
+    f.body:add_dragw_at_pointd( drag, f.center_of_pressure, speed )
   end
   return f
 end

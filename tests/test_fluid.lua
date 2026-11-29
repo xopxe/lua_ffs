@@ -318,7 +318,7 @@ T.test('drag in water stays stable with a large step (implicit drag)', function(
   local k = 0.5 * RHO_W * 0.47 * PI * 0.25 / 1  -- 0.5 rho Cd A / m
   local dt = 0.1
   for n = 1, 20 do
-    s.apply(0, dt)
+    s.apply(0)
     b:update(dt)
     T.rnear(b.velocity[1], 1 / (1 / 10 + k * n * dt), 1e-9, 'step ' .. n)
   end
@@ -328,17 +328,67 @@ T.test('the implicit step barely changes forces the step resolves', function()
   -- a 100 kg body with a 10 m^2 wing in air: a 1 ms step changes its speed
   -- by ~0.05%, and so does the implicit step to its drag. The step does not
   -- overshoot the lift, which is left as is.
-  local function heavy_wing_body ()
-    return body({position = vec3.new{0, 0, 100}, velocity = vec3.new{20, 0, 0},
-      orientation = quat.from_axis_angle(vec3.new{0, -1, 0}, math.rad(5))}, 100)
-  end
-  local b1, b2 = heavy_wing_body(), heavy_wing_body()
-  wing(b1).apply(0)          -- no dt: as is
-  wing(b2).apply(0, 0.001)
+  local b = body({position = vec3.new{0, 0, 100}, velocity = vec3.new{20, 0, 0},
+    orientation = quat.from_axis_angle(vec3.new{0, -1, 0}, math.rad(5))}, 100)
+  wing(b).apply(0)
+  local F = b.force:clone() -- as computed: the body scales it in update
+  b:update(0.001)
+  local applied = (b.velocity - vec3.new{20, 0, 0}) * (100 / 0.001)
   -- flying along x: drag is along -x, lift along z
-  T.eq(b2.force[3], b1.force[3], 'lift')
-  T.ok(b2.force[1] > b1.force[1], 'less drag')
-  T.rnear(b2.force[1], b1.force[1], 1e-3, 'drag')
+  T.rnear(applied[3], F[3], 1e-12, 'lift')
+  T.ok(applied[1] > F[1], 'less drag')
+  T.rnear(applied[1], F[1], 1e-3, 'drag')
+end)
+
+T.test('a drag split over several forces on one body acts as the whole', function()
+  -- the same sphere area in 1, 2 or 4 forces at one point of a light body in
+  -- water, with a large step: each alone would about stop the point in one
+  -- step, so unless they are limited together, they throw it back
+  local function run ( n )
+    local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{5, 0, 0}}, 0.01)
+    local fs = {}
+    for i = 1, n do
+      fs[i] = fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5 / math.sqrt(n)}
+    end
+    local vs = {}
+    for k = 1, 50 do
+      for i = 1, n do fs[i].apply(0) end
+      b:update(0.005)
+      vs[k] = b.velocity[1]
+    end
+    return vs
+  end
+  local whole = run(1)
+  for _, n in ipairs{2, 4} do
+    local vs = run(n)
+    for k = 1, #whole do T.rnear(vs[k], whole[k], 1e-9, n .. ' forces, step ' .. k) end
+  end
+end)
+
+T.test('a wing split in parts on one body acts as the whole', function()
+  -- as in the test below, with the wing in 1, 2 or 4 parts at one point:
+  -- each part alone would just turn the flow onto the chord
+  local function run ( n )
+    local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{4, 0, -1}}, 100)
+    local ws = {}
+    for i = 1, n do
+      ws[i] = fluid.foil.wing{medium = medium, body = b, aero_data = 'polar_generator',
+        aero_data_params = 'SYMMETRICAL', span = 10, area = 32 / n, drag_multiplier = 0}
+    end
+    local aoas = {}
+    for k = 1, 100 do
+      for i = 1, n do ws[i].apply(0) end
+      b:update(0.001)
+      aoas[k] = ws[1].aoa
+    end
+    return aoas, b.velocity:norm()
+  end
+  local whole, speed = run(1)
+  for _, n in ipairs{2, 4} do
+    local aoas, s = run(n)
+    for k = 1, #whole do T.near(aoas[k], whole[k], 1e-9, n .. ' parts, step ' .. k) end
+    T.rnear(s, speed, 1e-9, n .. ' parts: speed')
+  end
 end)
 
 T.test('a wing in water does not swing from side to side, step after step', function()
@@ -352,11 +402,28 @@ T.test('a wing in water does not swing from side to side, step after step', func
   local dt = 0.001
   local speed0 = b.velocity:norm()
   for n = 1, 500 do
-    w.apply(0, dt)
+    w.apply(0)
     b:update(dt)
     if n >= 5 then
       -- the symmetrical foil settles with the flow along the chord
       T.ok(math.abs(math.deg(w.aoa)) < 0.5, 'step ' .. n .. ': aoa = ' .. math.deg(w.aoa))
+    end
+  end
+  T.rnear(b.velocity:norm(), speed0, 0.05, 'lift does not pump up the speed')
+end)
+
+T.test('a wing in water with the flow from its trailing edge settles too', function()
+  -- the symmetrical foil has no lift at +-180 deg either: the lift turns the
+  -- flow (here from 166 deg) onto it, across the +-180 wrap, not past it
+  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{-4, 0, -1}}, 100)
+  local w = fluid.foil.wing{medium = medium, body = b, aero_data = 'polar_generator',
+    aero_data_params = 'SYMMETRICAL', span = 10, area = 32, drag_multiplier = 0}
+  local speed0 = b.velocity:norm()
+  for n = 1, 500 do
+    w.apply(0)
+    b:update(0.001)
+    if n >= 5 then
+      T.ok(math.abs(math.deg(w.aoa)) > 179.5, 'step ' .. n .. ': aoa = ' .. math.deg(w.aoa))
     end
   end
   T.rnear(b.velocity:norm(), speed0, 0.05, 'lift does not pump up the speed')
@@ -374,7 +441,7 @@ T.test('the implicit step accounts for rotation', function()
   local function energy () return 0.5 * b.velocity:norm_sq() + 0.5 * I * b.angular_velocity:norm_sq() end
   local e = energy()
   for n = 1, 50 do
-    s.apply(0, 0.1)
+    s.apply(0)
     b:update(0.1)
     T.ok(energy() < e, 'energy grew at step ' .. n)
     e = energy()

@@ -5,18 +5,19 @@ M.__index = M
 M.step = function ( w, dt ) -- FIXME t and dt parameters from env?
   local now = w.now
 
-  -- apply forces (dt lets stiff forces stay stable, see fsim.fluid)
+  -- apply forces
   for i = 1, #w.forces do
-    w.forces[i].apply( now, dt )
+    w.forces[i].apply( now )
   end
   for i = 1, #w.bodies do
     local body = w.bodies[i]
     for j=1, #body.forces do
-      body.forces[j].apply( now, dt )
+      body.forces[j].apply( now )
     end
   end
 
-  -- advance body phisiscs
+  -- advance body phisiscs (each body limits its stiff fluid forces, see
+  -- fsim.rigid_body)
   for i = 1, #w.bodies do
     local body = w.bodies[i]
     body:update( dt )
