@@ -16,6 +16,18 @@ forces = {
     class = 'fluid.drag_shape.projectile',
     params = {
       name = 'bodydrag',
+      medium = 'atmosphere',
+      width = 0.5,
+      length = 4,
+      forward = V3{1.0,0.0,0.0},
+      placement = V3{3.5, 0.0, 0.0},
+    }
+  },
+  { -- the fuselage in the sea, should the plane end there (the wings do not)
+    class = 'fluid.drag_shape.projectile',
+    params = {
+      name = 'bodydrag_water',
+      medium = 'ocean',
       width = 0.5,
       length = 4,
       forward = V3{1.0,0.0,0.0},
@@ -26,6 +38,7 @@ forces = {
     class = 'fluid.foil.wing',
     params = {
       name = 'wing',
+      medium = 'atmosphere',
       
       aero_data = 'polar_generator', aero_data_params = 'SYMMETRICAL',
       --aero_data = 'polar_db', aero_data_params = 'AIRFOIL_PREP',
@@ -40,6 +53,7 @@ forces = {
     class = 'fluid.foil.wing',
     params = {
       name = 'aileron',
+      medium = 'atmosphere',
       
       aero_data = 'polar_generator', aero_data_params = 'SYMMETRICAL',
       --aero_data = 'polar_db', aero_data_params = 'AIRFOIL_PREP',

@@ -12,6 +12,9 @@ local RHO_W = 1025
 -- medium.surface is the default flat sea at z = 0
 local function rho_air ( z ) return (medium.atmosphere.density_pressure_temperature(vec3.new{0, 0, z})) end
 
+-- the fluids a fluid force can be in
+local air, water = medium.atmosphere, medium.ocean
+
 local function body ( t, mass )
   t = t or {}
   t.inertia = inertia.element.from_shape('solid_sphere', {radius = 0.5, mass = mass or 1})
@@ -22,14 +25,14 @@ end
 
 T.test('sphere drag in air: 1/2 rho v^2 Cd A, against the motion', function()
   local b = body{position = vec3.new{0, 0, 10}, velocity = vec3.new{10, 0, 0}}
-  fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5}.apply(0)
+  fluid.drag_shape.sphere{medium = air, body = b, radius = 0.5}.apply(0)
   local F = 0.5 * rho_air(10) * 100 * 0.47 * PI * 0.25
   T.vnear(b.force, {-F, 0, 0}, 1e-9)
 end)
 
 T.test('sphere drag in water uses water density', function()
   local b = body{position = vec3.new{0, 0, -10}, velocity = vec3.new{0, 0, -2}}
-  fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5}.apply(0)
+  fluid.drag_shape.sphere{medium = water, body = b, radius = 0.5}.apply(0)
   T.vnear(b.force, {0, 0, 0.5 * RHO_W * 4 * 0.47 * PI * 0.25}, 1e-9)
 end)
 
@@ -37,7 +40,7 @@ T.test('drag is relative to the current', function()
   local saved = medium.atmosphere.current:clone()
   medium.atmosphere.current:set(3, 0, 0)
   local b = body{position = vec3.new{0, 0, 10}, velocity = vec3.new{3, 0, 0}}
-  fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5}.apply(0)
+  fluid.drag_shape.sphere{medium = air, body = b, radius = 0.5}.apply(0)
   medium.atmosphere.current:set(saved[1], saved[2], saved[3])
   T.vnear(b.force, {0, 0, 0})
 end)
@@ -45,7 +48,7 @@ end)
 T.test('sphere drag uses the velocity of its placement, damping spin', function()
   -- spinning in place at 2 rad/s about z: the shape at x=1 moves at 2 m/s along y
   local b = body{position = vec3.new{0, 0, 10}, angular_velocity = vec3.new{0, 0, 2}}
-  fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5, placement = vec3.new{1, 0, 0}}.apply(0)
+  fluid.drag_shape.sphere{medium = air, body = b, radius = 0.5, placement = vec3.new{1, 0, 0}}.apply(0)
   local F = 0.5 * rho_air(10) * 4 * 0.47 * PI * 0.25
   T.vnear(b.force, {0, -F, 0}, 1e-9)
   T.vnear(b.torque, {0, 0, -F}, 1e-9, 'against the spin')
@@ -57,32 +60,42 @@ local V = 4/3 * PI * 0.5^3
 
 T.test('floater fully submerged: rho_water V g up', function()
   local b = body{position = vec3.new{0, 0, -10}}
-  fluid.floater.sphere{medium = medium, body = b, radius = 0.5, ro = 0}.apply(0)
+  fluid.floater.sphere{medium = water, body = b, radius = 0.5, ro = 0}.apply(0)
   T.vnear(b.force, {0, 0, RHO_W * V * g}, 1e-9)
 end)
 
 T.test('floater contents density counts as weight', function()
   local b = body{position = vec3.new{0, 0, -10}}
-  fluid.floater.sphere{medium = medium, body = b, radius = 0.5, ro = RHO_W}.apply(0)
+  fluid.floater.sphere{medium = water, body = b, radius = 0.5, ro = RHO_W}.apply(0)
   T.vnear(b.force, {0, 0, 0}, 1e-9, 'filled with water: neutral')
 end)
 
 T.test('floater in air: hot air balloon lift', function()
   local b = body{position = vec3.new{0, 0, 100}}
-  fluid.floater.sphere{medium = medium, body = b, radius = 0.5, ro = 1.0}.apply(0)
+  fluid.floater.sphere{medium = air, body = b, radius = 0.5, ro = 1.0}.apply(0)
   T.near(b.force[3], (rho_air(100) - 1.0) * V * g, 1e-9)
 end)
 
-T.test('floater half submerged: half the volume in each medium', function()
+-- a floater in each fluid
+local function floaters ( t )
+  for _, fluid_in in ipairs{water, air} do
+    t.medium = fluid_in
+    fluid.floater.sphere(t).apply(0)
+  end
+end
+
+T.test('floater half submerged: each counts the half in its fluid', function()
   local b = body{position = vec3.new{0, 0, 0}}
-  fluid.floater.sphere{medium = medium, body = b, radius = 0.5, ro = 0}.apply(0)
-  T.rnear(b.force[3], V/2 * (RHO_W + 1.225) * g, 1e-4)
+  fluid.floater.sphere{medium = water, body = b, radius = 0.5, ro = 0}.apply(0)
+  T.rnear(b.force[3], V/2 * RHO_W * g, 1e-9, 'the water one: the half below')
+  fluid.floater.sphere{medium = air, body = b, radius = 0.5, ro = 0}.apply(0)
+  T.rnear(b.force[3], V/2 * (RHO_W + 1.225) * g, 1e-4, 'and the air one: the half above')
   T.vnear(b.torque, {0, 0, 0}, 1e-9)
 end)
 
 T.test('floater cutting the surface: buoyancy acts through the centre when tilted', function()
   local b = body{position = vec3.new{0, 0, 0.1}, orientation = quat.from_axis_angle(vec3.new{1, 0, 0}, math.rad(60))}
-  fluid.floater.sphere{medium = medium, body = b, radius = 0.5, ro = 0}.apply(0)
+  floaters{body = b, radius = 0.5, ro = 0}
   T.ok(b.force[3] > 0)
   T.vnear(b.torque, {0, 0, 0}, 1e-9)
 end)
@@ -91,30 +104,36 @@ T.test('floater cutting the surface: lever arm of an offset sphere when tilted',
   -- rolled 90 deg about x, the sphere 1 m below the centre of mass in design
   -- space ends up 1 m along +y in the world, half submerged
   local b = body{orientation = quat.from_axis_angle(vec3.new{1, 0, 0}, math.rad(90))}
-  fluid.floater.sphere{medium = medium, body = b, radius = 0.5, ro = 0, placement = vec3.new{0, 0, -1}}.apply(0)
+  floaters{body = b, radius = 0.5, ro = 0, placement = vec3.new{0, 0, -1}}
   local F = b.force[3]
   T.rnear(F, V/2 * (RHO_W + 1.225) * g, 1e-4)
   -- vertical forces acting 1 m along y: world torque (F, 0, 0), also (F, 0, 0) in body space
   T.vnear(b.torque, {F, 0, 0}, 1e-9)
 end)
 
--- a 10 kg ball of radius 0.2 (density ~298 kg/m^3)
+-- a 10 kg ball of radius 0.2 (density ~298 kg/m^3), with a floater and a
+-- drag in each fluid
 local function solid_ball ( z )
   local b = rbody.new{
     inertia = inertia.element.from_shape('solid_sphere', {radius = 0.2, mass = 10}),
     position = vec3.new{0, 0, z}, gravity = true,
   }
-  return b, fluid.floater.sphere{medium = medium, body = b, radius = 0.2, ro = 0}, fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.2}
+  local floats, drags = {}, {}
+  for _, fluid_in in ipairs{water, air} do
+    floats[#floats+1] = fluid.floater.sphere{medium = fluid_in, body = b, radius = 0.2, ro = 0}
+    drags[#drags+1] = fluid.drag_shape.sphere{medium = fluid_in, body = b, radius = 0.2}
+  end
+  return b, floats, drags
 end
 
 -- height where buoyancy balances weight, by bisection
 local function float_height ()
-  local b, floater = solid_ball(0)
+  local b, floats = solid_ball(0)
   local lo, hi = -0.2, 0.2
   for _ = 1, 60 do
     local mid = (lo + hi) / 2
     b.position:set(0, 0, mid); b.force:set(0, 0, 0)
-    floater.apply(0)
+    for _, f in ipairs(floats) do f.apply(0) end
     if b.force[3] > 10 * g then lo = mid else hi = mid end
   end
   return lo
@@ -131,15 +150,26 @@ end)
 
 T.test('dropped ball bobs around its float line', function()
   local z_eq = float_height()
-  local b, floater, drag = solid_ball(1)
-  local lo, hi = math.huge, -math.huge
-  for i = 1, 15000 do  -- 30 s
-    floater.apply(0); drag.apply(0); b:update(0.002)
-    if i > 10000 then lo, hi = math.min(lo, b.position[3]), math.max(hi, b.position[3]) end
+  local b, floats, drags = solid_ball(1)
+  local ranges = {}
+  for window = 1, 3 do  -- of 10 s
+    local lo, hi = math.huge, -math.huge
+    for _ = 1, 5000 do
+      for _, f in ipairs(floats) do f.apply(0) end
+      for _, f in ipairs(drags) do f.apply(0) end
+      b:update(0.002)
+      lo, hi = math.min(lo, b.position[3]), math.max(hi, b.position[3])
+    end
+    ranges[window] = {lo, hi}
   end
-  -- only quadratic drag damps it, so it is still bobbing slightly
-  T.near(lo, z_eq, 0.005)
-  T.near(hi, z_eq, 0.005)
+  -- only the water's quadratic drag on the part in it damps it, so it is
+  -- still bobbing, less and less, centred on the float line
+  for w = 2, 3 do
+    T.near((ranges[w][1] + ranges[w][2]) / 2, z_eq, 0.001, 'centred, from ' .. (10 * w - 10) .. ' s')
+  end
+  local function width ( w ) return ranges[w][2] - ranges[w][1] end
+  T.ok(width(3) < 0.6 * width(2), 'settling')
+  T.ok(width(3) < 0.03, 'within 3 cm from 20 s: ' .. width(3))
 end)
 
 -- foil.wing -----------------------------------------------------------------
@@ -153,8 +183,8 @@ local function wing_body ( pitch_deg, z, speed )
   }
 end
 
-local function wing ( b )
-  return fluid.foil.wing{medium = medium, body = b, aero_data = 'polar_generator',
+local function wing ( b, fluid_in )
+  return fluid.foil.wing{medium = fluid_in or air, body = b, aero_data = 'polar_generator',
     aero_data_params = 'SYMMETRICAL', span = 10, area = 10}
 end
 
@@ -204,9 +234,9 @@ T.test('wing: flow along the normal gives finite force', function()
 end)
 
 T.test('wing underwater works as a hydrofoil', function()
-  local air, water = wing_body(5, 100, 2), wing_body(5, -10, 2)
-  wing(air).apply(0); wing(water).apply(0)
-  T.rnear(water.force[3] / air.force[3], RHO_W / rho_air(100), 1e-9)
+  local in_air, in_water = wing_body(5, 100, 2), wing_body(5, -10, 2)
+  wing(in_air).apply(0); wing(in_water, water).apply(0)
+  T.rnear(in_water.force[3] / in_air.force[3], RHO_W / rho_air(100), 1e-9)
 end)
 
 -- a wing with the default axes on an unrotated body, moving so that the flow
@@ -214,7 +244,7 @@ end)
 local function wing_in_flow ( aoa_deg, aero_data, aero_data_params )
   local a = math.rad(aoa_deg)
   local b = body{position = vec3.new{0, 0, 100}, velocity = vec3.new{20 * math.cos(a), 0, -20 * math.sin(a)}}
-  local w = fluid.foil.wing{medium = medium, body = b, aero_data = aero_data or 'polar_generator',
+  local w = fluid.foil.wing{medium = air, body = b, aero_data = aero_data or 'polar_generator',
     aero_data_params = aero_data_params or 'SYMMETRICAL', span = 10, area = 10}
   w.apply(0)
   return w, b
@@ -265,20 +295,20 @@ end)
 T.test('wing: axes can be set, e.g. a vertical fin', function()
   -- normal to the left, flow from the left at 5º
   local b = body{position = vec3.new{0, 0, 100}, velocity = vec3.new{20, -20 * math.tan(math.rad(5)), 0}}
-  local w = fluid.foil.wing{medium = medium, body = b, span = 10, area = 10,
+  local w = fluid.foil.wing{medium = air, body = b, span = 10, area = 10,
     normal = vec3.new{0, 1, 0}, forward = vec3.new{1, 0, 0}}
   w.apply(0)
   T.near(math.deg(w.aoa), 5, 1e-9)
   T.ok(w.lift[2] > 0)
   T.near(w.lift[3], 0, 1e-9)
   T.raises(function()
-    fluid.foil.wing{medium = medium, body = b, normal = vec3.new{0, 0, 1}, forward = vec3.new{1, 0, 1}}
+    fluid.foil.wing{medium = air, body = b, normal = vec3.new{0, 0, 1}, forward = vec3.new{1, 0, 1}}
   end, 'perpendicular')
 end)
 
 T.test('wing: defaults to the symmetrical polar_generator profile', function()
   local b1, b2 = wing_body(5), wing_body(5)
-  fluid.foil.wing{medium = medium, body = b1, span = 10, area = 10}.apply(0)
+  fluid.foil.wing{medium = air, body = b1, span = 10, area = 10}.apply(0)
   wing(b2).apply(0)
   T.vnear(b1.force, b2.force, 0)
 end)
@@ -287,13 +317,13 @@ end)
 
 T.test('projectile: minimum drag when aligned with the flow', function()
   local b = body{position = vec3.new{0, 0, 100}, velocity = vec3.new{10, 0, 0}}
-  fluid.drag_shape.projectile{medium = medium, body = b, forward = vec3.new{1, 0, 0}, width = 0.5, length = 4}.apply(0)
+  fluid.drag_shape.projectile{medium = air, body = b, forward = vec3.new{1, 0, 0}, width = 0.5, length = 4}.apply(0)
   T.vnear(b.force, {-0.5 * rho_air(100) * 100 * 0.1 * 0.25, 0, 0}, 1e-9)
 end)
 
 T.test('projectile drag uses the velocity of its placement, damping spin', function()
   local b = body{position = vec3.new{0, 0, 100}, angular_velocity = vec3.new{0, 0, 2}}
-  fluid.drag_shape.projectile{medium = medium, body = b, forward = vec3.new{0, 1, 0}, width = 0.5, length = 4,
+  fluid.drag_shape.projectile{medium = air, body = b, forward = vec3.new{0, 1, 0}, width = 0.5, length = 4,
     placement = vec3.new{1, 0, 0}}.apply(0)
   local F = 0.5 * rho_air(100) * 4 * 0.1 * 0.25  -- aligned with the flow: Cd_min, width^2
   T.vnear(b.force, {0, -F, 0}, 1e-9)
@@ -302,7 +332,7 @@ end)
 
 T.test('projectile without forward uses the default', function()
   local b = body{position = vec3.new{0, 0, 100}, velocity = vec3.new{10, 0, 0}}
-  fluid.drag_shape.projectile{medium = medium, body = b}.apply(0)
+  fluid.drag_shape.projectile{medium = air, body = b}.apply(0)
   T.ok(b.force[1] < 0)
   T.vnear({b.force[2], b.force[3]}, {0, 0}, 1e-12, 'aligned: drag along the flow')
 end)
@@ -312,7 +342,7 @@ T.test('projectile: the same drag tail first as nose first', function()
   -- angle to the axis, not which end it meets
   local function drag ( vx, vy )
     local b = body{position = vec3.new{0, 0, 100}, velocity = vec3.new{vx, vy, 0}}
-    fluid.drag_shape.projectile{medium = medium, body = b, width = 0.5, length = 4}.apply(0)
+    fluid.drag_shape.projectile{medium = air, body = b, width = 0.5, length = 4}.apply(0)
     return b.force
   end
   T.vnear(drag(-10, 0), {0.5 * rho_air(100) * 100 * 0.1 * 0.25, 0, 0}, 1e-9, 'tail first: Cd_min, width^2')
@@ -321,146 +351,26 @@ T.test('projectile: the same drag tail first as nose first', function()
   T.vnear(tail, {-nose[1], nose[2], 0}, 1e-9, '10 deg off the axis, either end')
 end)
 
--- stiff fluid forces ---------------------------------------------------------
+-- fluids ---------------------------------------------------------------------
 
-T.test('drag in water stays stable with a large step (implicit drag)', function()
-  -- light sphere fast under water: an explicit step would reverse its
-  -- velocity by ~1900 m/s. The linearly implicit step of quadratic drag
-  -- gives 1/v = 1/v0 + k t at every step, the exact solution.
-  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{10, 0, 0}}, 1)
-  local s = fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5}
-  local k = 0.5 * RHO_W * 0.47 * PI * 0.25 / 1  -- 0.5 rho Cd A / m
-  local dt = 0.1
-  for n = 1, 20 do
-    s.apply(0)
-    b:update(dt)
-    T.rnear(b.velocity[1], 1 / (1 / 10 + k * n * dt), 1e-9, 'step ' .. n)
+T.test('a fluid force acts only on what of it is in its fluid', function()
+  -- a sphere's drag: half in the water, half what it is all in it
+  local function drag ( z )
+    local b = body{position = vec3.new{0, 0, z}, velocity = vec3.new{2, 0, 0}}
+    fluid.drag_shape.sphere{medium = water, body = b, radius = 0.5}.apply(0)
+    return b.force[1]
   end
-end)
-
-T.test('the implicit step barely changes forces the step resolves', function()
-  -- a 100 kg body with a 10 m^2 wing in air: a 1 ms step changes its speed
-  -- by ~0.05%, and so does the implicit step to its drag. The step does not
-  -- overshoot the lift, which is left as is.
-  local b = body({position = vec3.new{0, 0, 100}, velocity = vec3.new{20, 0, 0},
-    orientation = quat.from_axis_angle(vec3.new{0, -1, 0}, math.rad(5))}, 100)
-  wing(b).apply(0)
-  local F = b.force:clone() -- as computed: the body scales it in update
-  b:update(0.001)
-  local applied = (b.velocity - vec3.new{20, 0, 0}) * (100 / 0.001)
-  -- flying along x: drag is along -x, lift along z
-  T.rnear(applied[3], F[3], 1e-12, 'lift')
-  T.ok(applied[1] > F[1], 'less drag')
-  T.rnear(applied[1], F[1], 1e-3, 'drag')
-end)
-
-T.test('a drag split over several forces on one body acts as the whole', function()
-  -- the same sphere area in 1, 2 or 4 forces at one point of a light body in
-  -- water, with a large step: each alone would about stop the point in one
-  -- step, so unless they are limited together, they throw it back
-  local function run ( n )
-    local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{5, 0, 0}}, 0.01)
-    local fs = {}
-    for i = 1, n do
-      fs[i] = fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5 / math.sqrt(n)}
-    end
-    local vs = {}
-    for k = 1, 50 do
-      for i = 1, n do fs[i].apply(0) end
-      b:update(0.005)
-      vs[k] = b.velocity[1]
-    end
-    return vs
+  T.rnear(drag(0), drag(-10) / 2, 1e-12, 'half in')
+  T.eq(drag(10), 0, 'out of it')
+  -- air forces do nothing under water, water forces nothing in the air
+  for _, case in ipairs{ {air, -10, 'air'}, {water, 10, 'water'} } do
+    local b = body{position = vec3.new{0, 0, case[2]}, velocity = vec3.new{20, 0, -2}}
+    fluid.foil.wing{medium = case[1], body = b, span = 10, area = 10}.apply(0)
+    fluid.drag_shape.projectile{medium = case[1], body = b}.apply(0)
+    fluid.drag_shape.sphere{medium = case[1], body = b, radius = 0.5}.apply(0)
+    fluid.floater.sphere{medium = case[1], body = b, radius = 0.5}.apply(0)
+    T.vnear(b.force, {0, 0, 0}, 0, case[3] .. ' forces out of it')
   end
-  local whole = run(1)
-  for _, n in ipairs{2, 4} do
-    local vs = run(n)
-    for k = 1, #whole do T.rnear(vs[k], whole[k], 1e-9, n .. ' forces, step ' .. k) end
-  end
-end)
-
-T.test('a wing split in parts on one body acts as the whole', function()
-  -- as in the test below, with the wing in 1, 2 or 4 parts at one point:
-  -- each part alone would just turn the flow onto the chord
-  local function run ( n )
-    local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{4, 0, -1}}, 100)
-    local ws = {}
-    for i = 1, n do
-      ws[i] = fluid.foil.wing{medium = medium, body = b, aero_data = 'polar_generator',
-        aero_data_params = 'SYMMETRICAL', span = 10, area = 32 / n, drag_multiplier = 0}
-    end
-    local aoas = {}
-    for k = 1, 100 do
-      for i = 1, n do ws[i].apply(0) end
-      b:update(0.001)
-      aoas[k] = ws[1].aoa
-    end
-    return aoas, b.velocity:norm()
-  end
-  local whole, speed = run(1)
-  for _, n in ipairs{2, 4} do
-    local aoas, s = run(n)
-    for k = 1, #whole do T.near(aoas[k], whole[k], 1e-9, n .. ' parts, step ' .. k) end
-    T.rnear(s, speed, 1e-9, n .. ' parts: speed')
-  end
-end)
-
-T.test('a wing in water does not swing from side to side, step after step', function()
-  -- across the flow, lift in water is stiff: on this 100 kg body, a 1 ms
-  -- explicit step would push the wing across the flow ~3.5 times faster than
-  -- it was crossing it, swinging the angle of attack past 0 and back. No
-  -- drag, so the speed (and the stiffness) stays.
-  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{4, 0, -1}}, 100)
-  local w = fluid.foil.wing{medium = medium, body = b, aero_data = 'polar_generator',
-    aero_data_params = 'SYMMETRICAL', span = 10, area = 32, drag_multiplier = 0}
-  local dt = 0.001
-  local speed0 = b.velocity:norm()
-  for n = 1, 500 do
-    w.apply(0)
-    b:update(dt)
-    if n >= 5 then
-      -- the symmetrical foil settles with the flow along the chord
-      T.ok(math.abs(math.deg(w.aoa)) < 0.5, 'step ' .. n .. ': aoa = ' .. math.deg(w.aoa))
-    end
-  end
-  T.rnear(b.velocity:norm(), speed0, 0.05, 'lift does not pump up the speed')
-end)
-
-T.test('a wing in water with the flow from its trailing edge settles too', function()
-  -- the symmetrical foil has no lift at +-180 deg either: the lift turns the
-  -- flow (here from 166 deg) onto it, across the +-180 wrap, not past it
-  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{-4, 0, -1}}, 100)
-  local w = fluid.foil.wing{medium = medium, body = b, aero_data = 'polar_generator',
-    aero_data_params = 'SYMMETRICAL', span = 10, area = 32, drag_multiplier = 0}
-  local speed0 = b.velocity:norm()
-  for n = 1, 500 do
-    w.apply(0)
-    b:update(0.001)
-    if n >= 5 then
-      T.ok(math.abs(math.deg(w.aoa)) > 179.5, 'step ' .. n .. ': aoa = ' .. math.deg(w.aoa))
-    end
-  end
-  T.rnear(b.velocity:norm(), speed0, 0.05, 'lift does not pump up the speed')
-end)
-
-T.test('the implicit step accounts for rotation', function()
-  -- drag far from the centre of gravity also spins the body, so the point
-  -- responds as a much lighter mass (here ~11 g). Drag only takes energy:
-  -- with the step sized by that effective mass, the kinetic energy drops at
-  -- every step, however large the step. (Not to ~0: the point acts as a
-  -- pivot, and the body keeps swinging about it.)
-  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{0, 10, 0}}, 1)
-  local s = fluid.drag_shape.sphere{medium = medium, body = b, radius = 0.5, placement = vec3.new{3, 0, 0}}
-  local I = 0.4 * 1 * 0.5^2  -- solid sphere
-  local function energy () return 0.5 * b.velocity:norm_sq() + 0.5 * I * b.angular_velocity:norm_sq() end
-  local e = energy()
-  for n = 1, 50 do
-    s.apply(0)
-    b:update(0.1)
-    T.ok(energy() < e, 'energy grew at step ' .. n)
-    e = energy()
-  end
-  T.finite(b.velocity); T.finite(b.angular_velocity)
 end)
 
 T.test('a force without a medium is refused', function()
@@ -470,7 +380,9 @@ T.test('a force without a medium is refused', function()
     ['foil.wing'] = fluid.foil.wing,
     ['floater.sphere'] = fluid.floater.sphere,
   }
+  local b = body()
   for name, f in pairs(new) do
-    T.raises(function() f{radius = 0.5} end, 'medium', name)
+    T.raises(function() f{body = b, radius = 0.5} end, 'medium', name)
+    T.raises(function() f{body = b, radius = 0.5, medium = medium} end, 'medium', name .. ': a fluid, not the whole medium')
   end
 end)

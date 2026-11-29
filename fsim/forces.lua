@@ -9,11 +9,10 @@ local EPS = 1e-12
 
 local boxsize = vec3.new{0.1,0.1,0.1}*0.5
 
--- every force is in a medium, its world's, given as f.medium (the loader
--- sets it)
+-- forces between bodies, or on a body, that no fluid makes (floater_points,
+-- in the ocean, aside)
 
 M.get_constant_w = function ( f )
-  assert(f.medium, 'a force needs the medium it is in')
   assert(f.body)
   f.point = f.point or vec3.new() -- design space
   f.force = f.force or vec3.new() -- world space
@@ -25,7 +24,6 @@ M.get_constant_w = function ( f )
 end
 
 M.get_spring = function ( f )
-  assert(f.medium, 'a force needs the medium it is in')
   assert(f.body1)
   assert(f.body2)
   f.point1 = f.point1 or vec3.new() -- design space
@@ -76,7 +74,6 @@ M.get_spring = function ( f )
 end
 
 M.get_gravity = function ( f )
-  assert(f.medium, 'a force needs the medium it is in')
   assert(f.body1)
   assert(f.body2)
 
@@ -101,7 +98,6 @@ M.get_gravity = function ( f )
 end
 
 M.get_constant_d = function ( f )
-  assert(f.medium, 'a force needs the medium it is in')
   assert(f.body)
   f.point = f.point or vec3.new() -- design space
   f.force = f.force or vec3.new() -- design space
@@ -117,7 +113,6 @@ local function linear_interpol(x1,y1, x2,y2, x)
 end
 
 M.floater_points = function ( f )
-  assert(f.medium, 'a force needs the medium it is in')
   assert(f.points)
   assert(f.body)
   assert(f.drag)
@@ -125,7 +120,8 @@ M.floater_points = function ( f )
   assert(f.FL) -- float line from bottom
   assert(f.DL) -- deck height from bottom
 
-  local medium = f.medium
+  -- the fluid it floats in: the ocean (see fsim.medium)
+  local medium = assert(f.medium and f.medium.depth, 'floater_points needs its medium: the ocean') and f.medium
 
   local Wp = -g_accel * f.body.inertia.mass / #f.points
 
@@ -144,7 +140,7 @@ M.floater_points = function ( f )
     for i=1, #f.points do
       local pointd = f.points[i]
       f.body:get_pointd_positionw(pointd, p)
-      local h = medium.surface.height(p[1], p[2], now) - p[3]
+      local h = medium.depth(p, now)
       if h>f.DL then
         Ff[3] = linear_interpol(0.0, 0.0, f.FL, Wp, f.DL)
       elseif h>0 then

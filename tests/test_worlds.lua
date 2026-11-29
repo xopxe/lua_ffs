@@ -132,14 +132,18 @@ T.test('worlds without a data file write nothing', function()
   end
 end)
 
-T.test('flight survives hitting the water', function()
-  -- the glide ends in the sea at ~20 s: water forces ~850 times the air's
+T.test('flight: in the sea the plane sinks at its fuselage\'s terminal speed', function()
+  -- the glide ends in the sea at ~20 s, where only the fuselage's water drag
+  -- acts (the wings are air-only): it sinks nose first, at the speed where
+  -- that drag, aligned (Cd 0.1, 0.5 x 0.5 m), holds its 100 kg
+  local v_t = math.sqrt(100 * 9.8 / (0.5 * 1025 * 0.1 * 0.5^2))
   for _, dt in ipairs{0.005, 0.001} do
     local w = load('world/flight.lua')
-    run(w, 25, dt)
+    run(w, 35, dt)
     local a = w.bodies.avion
     T.ok(a.position[3] < 0, 'in the water, z = ' .. a.position[3])
-    T.ok(a.velocity:norm() < 2, 'stopped by the water, v = ' .. a.velocity:norm())
+    T.rnear(a.velocity:norm(), v_t, 1e-3, 'dt = ' .. dt)
+    T.rnear(-a.velocity[3], v_t, 1e-3, 'straight down')
   end
 end)
 
@@ -172,7 +176,8 @@ T.test('worlds loaded together keep their own world and medium', function()
   for _, w in ipairs{w1, w2} do
     for _, b in ipairs(w.bodies) do
       for _, f in ipairs(b.forces) do
-        T.eq(f.medium, w.medium, b.name .. ' force uses its world\'s medium')
+        T.ok(f.medium == w.medium.atmosphere or f.medium == w.medium.ocean,
+          b.name .. ' force uses a fluid of its world\'s medium')
       end
     end
   end
@@ -251,4 +256,18 @@ T.test('a world\'s surface needs neither params nor a generator', function()
     T.eq(w.medium.surface.generator, 'flat', case[1])
     run(w, 1)
   end
+end)
+
+T.test('a fluid force names its medium: the world\'s atmosphere or ocean', function()
+  local function forces ( fluid_name )
+    return load_source(([[
+bodies = { IMPORT_BODY('objects/tenis_ball.lua', { name = 'a',
+  forces = { { class = 'fluid.drag_shape.sphere', params = { radius = 1, medium = '%s' } } } }) }
+]]):format(fluid_name)).bodies.a.forces
+  end
+  local w = load_source[[bodies = { IMPORT_BODY('objects/tenis_ball.lua', { name = 'a' }) }]]
+  T.eq(w.bodies.a.forces.f1.medium, w.medium.ocean, 'the tennis ball floats in its world\'s ocean')
+  T.eq(w.bodies.a.forces.d1_air.medium, w.medium.atmosphere, 'and has drag in its air')
+  T.raises(function() forces('lava') end, 'unknown medium: lava')
+  T.raises(function() forces('surface') end, 'unknown medium: surface', 'not a fluid')
 end)

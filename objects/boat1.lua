@@ -23,6 +23,7 @@ forces = {
   { 
     class = 'fluid.floater.sphere',
     params = {
+      medium = 'ocean',
       name = 'f_fwd',
       radius = 0.5,
       ro = 1.225, -- air density at sea level
@@ -32,6 +33,7 @@ forces = {
   { 
     class = 'fluid.floater.sphere',
     params = {
+      medium = 'ocean',
       name = 'f_aft',
       radius = 0.5,
       ro = 1.225, -- air density at sea level
@@ -41,6 +43,7 @@ forces = {
   { 
     class = 'fluid.floater.sphere',
     params = {
+      medium = 'ocean',
       name = 'f_lft',
       radius = 0.5,
       ro = 1.225, -- air density at sea level
@@ -50,6 +53,7 @@ forces = {
   { 
     class = 'fluid.floater.sphere',
     params = {
+      medium = 'ocean',
       name = 'f_rgt',
       radius = 0.5,
       ro = 1.225, -- air density at sea level
@@ -58,6 +62,7 @@ forces = {
   },   {
     class = 'fluid.drag_shape.sphere',
     params = {
+      medium = 'ocean',
       name = 'd1',
       radius = 1,
       placement = V3{0.0, 0.0, 0.0},

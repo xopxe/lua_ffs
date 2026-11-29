@@ -16,8 +16,7 @@ M.step = function ( w, dt ) -- FIXME t and dt parameters from env?
     end
   end
 
-  -- advance body phisiscs (each body limits its stiff fluid forces, see
-  -- fsim.rigid_body)
+  -- advance body phisiscs
   for i = 1, #w.bodies do
     local body = w.bodies[i]
     body:update( dt )

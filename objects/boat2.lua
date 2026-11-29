@@ -23,6 +23,7 @@ forces = {
   { 
     class = 'forces.floater_points',
     params = {
+      medium = 'ocean',
       name = 'flopoints',
       points = { 
         V3{ length/2,  width/2, -height/2},
@@ -40,6 +41,7 @@ forces = {
   {
     class = 'fluid.drag_shape.sphere',
     params = {
+      medium = 'ocean',
       name = 'd1',
       radius = width,
       placement = V3{0.75*length, 0.0, -0.5},
@@ -48,6 +50,7 @@ forces = {
   {
     class = 'fluid.drag_shape.sphere',
     params = {
+      medium = 'ocean',
       name = 'd2',
       radius = width,
       placement = V3{-0.75*length, 0.0, -0.5},

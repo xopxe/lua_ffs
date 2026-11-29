@@ -1,7 +1,9 @@
 local M = {}
 
--- every force is in a medium, its world's, given as params.medium (the
--- loader sets it)
+-- Each fluid force is in one fluid, the atmosphere or the ocean of its world
+-- (see fsim.medium), given as params.medium (the loader sets it from the
+-- fluid's name), and acts only on what of it is in that fluid. A body in
+-- both, such as a boat, has forces for each.
 
 local vec3 = require 'fsim.vec3'
 
@@ -11,53 +13,29 @@ local sin	= math.sin
 local cos	= math.cos
 local abs = math.abs
 local sqrt = math.sqrt
-local tan = math.tan
 local atan2 = math.atan -- two-argument form, Lua 5.3+
 local PI = math.pi
 local EPS =  1e-8 --1e-16;
+
+local function fluid_of ( f )
+  assert(f.medium and f.medium.depth, 'a fluid force needs its medium: the atmosphere or the ocean')
+  return f.medium
+end
+
+-- the height of the part of a sphere of radius R in the fluid, its centre
+-- depth into it: a cap, 0 if none of it is, 2R if all of it is
+local function cap_in ( depth, R )
+  local h = depth + R
+  if h < 0.0 then return 0.0 end
+  if h > 2*R then return 2*R end
+  return h
+end
 
 local function parabolic_interpolator(y1, x2,y2)
   local p = (y2-y1)/(x2^2)
   return function (x)
     return y1+p*x*x
   end
-end
-
--- Fluid forces are stiff, so they are added to their body with their reach:
--- how much their point's velocity along them must change for them to vanish,
--- and the body limits them (see fsim.rigid_body). For drag, the point's speed
--- through the fluid.
-
--- the angles of attack, in [-pi, pi), where a polar's lift changes sign:
--- found once, scanning the circle, then refined by bisection
-local SCAN_STEPS = 720 -- every 0.5 deg
-local function zero_lift_angles ( aero_data )
-  local function Cl ( aoa ) return (aero_data.sample((aoa + PI) % (2*PI) - PI)) end
-  local step = 2*PI/SCAN_STEPS
-  -- start from an angle with lift, and go round back to it
-  local a0
-  for k = 0, SCAN_STEPS-1 do
-    if Cl(-PI + k*step) ~= 0.0 then a0 = -PI + k*step break end
-  end
-  local zeros = {}
-  if not a0 then return zeros end -- no lift anywhere
-  local a, cla = a0, Cl(a0)
-  for k = 1, SCAN_STEPS do
-    local b = a0 + k*step
-    local clb = Cl(b)
-    if clb ~= 0.0 then
-      if cla*clb < 0.0 then
-        local lo, hi = a, b
-        for _ = 1, 50 do
-          local mid = 0.5*(lo + hi)
-          if Cl(mid)*cla > 0.0 then lo = mid else hi = mid end
-        end
-        zeros[#zeros+1] = (0.5*(lo + hi) + PI) % (2*PI) - PI
-      end
-      a, cla = b, clb
-    end
-  end
-  return zeros
 end
 
 local function drag_force ( ro, velocity, Cd, A, out )
@@ -77,8 +55,7 @@ M.drag_shape = {}
 
 M.drag_shape.sphere = function ( s )
   --s = s or {}
-  local medium = assert(s.medium, 'a force needs the medium it is in')
-  --assert(s.surface)
+  local medium = fluid_of(s)
   assert(s.body)
   s.radius = s.radius or 1
   s.placement = s.placement or vec3.new{0,0,0} -- in f.body design coordinates
@@ -89,35 +66,30 @@ M.drag_shape.sphere = function ( s )
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
   local local_velocity = vec3.new{0.0,0.0,0.0}  -- of the placement point, in w coordinates
 
+  local R = s.radius
   local CD = 0.47  -- https://en.wikipedia.org/wiki/Drag_coefficient
-  local area = PI * s.radius^2
+  local area = PI * R^2
 
   s.apply = function ( now )
     s.body:get_pointd_positionw(s.placement, pos)
-    local surface_h = medium.surface.height(pos[1], pos[2], now)
-    local localmedium
-    if pos[3]-s.radius < surface_h then -- simplified, assume fully underwater
-      --print ('W')
-      localmedium = medium.ocean
-    else -- simplified, assume fully airborne 
-      --print ('A')
-      localmedium = medium.atmosphere
-    end
+    -- the part of the sphere in the fluid, by volume
+    local h = cap_in(medium.depth(pos, now), R)
+    if h == 0.0 then return end
+    local part = h*h*(3*R - h) / (4*R^3)
 
     -- velocity of the shape itself, including the body's rotation
     s.body:get_pointd_velocityw(s.placement, local_velocity)
-    local_velocity:sub( localmedium.current, relvel )
+    local_velocity:sub( medium.current, relvel )
 
-    local ro = localmedium.density_pressure_temperature( pos )
-    drag_force( ro, relvel, CD, area, drag )
-    s.body:add_dragw_at_pointd( drag, s.placement, sqrt(relvel:norm_sq()) )
+    local ro = medium.density_pressure_temperature( pos )
+    drag_force( ro, relvel, CD, area*part, drag )
+    s.body:add_forcew_at_pointd( drag, s.placement )
   end
   return s
 end
 M.drag_shape.projectile = function ( s ) --made up
   --s = s or {}
-  local medium = assert(s.medium, 'a force needs the medium it is in')
-  --assert(s.surface)
+  local medium = fluid_of(s)
   assert(s.body)
 
   s.placement = s.placement or vec3.new{0,0,0} -- in design coordinates
@@ -141,17 +113,11 @@ M.drag_shape.projectile = function ( s ) --made up
 
   s.apply = function ( now )
     s.body:get_pointd_positionw(s.placement, pos)
-    local localmedium
-    local surface_h = medium.surface.height(pos[1], pos[2], now)
-    if pos[3] < surface_h then -- simplified, assume fully underwater 
-      localmedium = medium.ocean
-    else -- simplified, assume fully airborne 
-      localmedium = medium.atmosphere
-    end
+    if medium.depth(pos, now) <= 0.0 then return end
 
     -- velocity of the shape itself, including the body's rotation
     s.body:get_pointd_velocityw(s.placement, local_velocity)
-    local_velocity:sub( localmedium.current, relvel )
+    local_velocity:sub( medium.current, relvel )
     if relvel:norm_sq() <= EPS then
       return
     end
@@ -173,9 +139,9 @@ M.drag_shape.projectile = function ( s ) --made up
     --local A = interpolate between width^2 (at 0º) and length*width (at 90º)
     local area = abs(cos(aoa))*s.width2 + abs(sin(aoa) * s.length * s.width)
 
-    local ro = localmedium.density_pressure_temperature( pos )
+    local ro = medium.density_pressure_temperature( pos )
     drag_force( ro, relvel, Cd, area, drag )
-    s.body:add_dragw_at_pointd( drag, s.placement, sqrt(relvel:norm_sq()) )
+    s.body:add_forcew_at_pointd( drag, s.placement )
 
   end
   return s
@@ -185,8 +151,7 @@ M.foil = {}
 
 -- sustentation + induced drag
 M.foil.wing = function ( f )
-  local medium = assert(f.medium, 'a force needs the medium it is in')
-  --assert(f.surface)
+  local medium = fluid_of(f)
   assert(f.body)
 
   f.center_of_pressure = f.center_of_pressure or vec3.new{0,0,0} -- in f.body coordinates
@@ -207,20 +172,6 @@ M.foil.wing = function ( f )
   f.aero_data = f.aero_data or 'polar_generator'
   local generator = require('fsim.'..f.aero_data)
   local aero_data = generator.get_aerodata(f.aero_data_params)
-  local zeros = zero_lift_angles(aero_data) -- so the polar must not change
-
-  -- how far lift turns the flow before it vanishes. Lift turns the flow
-  -- across the span, to lower angles of attack when positive and to higher
-  -- ones when negative, so towards the nearest zero of the polar that way
-  local function turn_to_zero ( aoa, Cl )
-    local turn = math.huge
-    for i = 1, #zeros do
-      local d
-      if Cl > 0.0 then d = (aoa - zeros[i]) % (2*PI) else d = (zeros[i] - aoa) % (2*PI) end
-      if d < turn then turn = d end
-    end
-    return turn
-  end
 
   -- computation results
   f.aoa = 0
@@ -228,7 +179,7 @@ M.foil.wing = function ( f )
   f.normalw = vec3.new{0.0,0.0,0.0}
   f.drag = vec3.new{0.0,0.0,0.0}
   f.lift = vec3.new{0.0,0.0,0.0}
-  f.F = vec3.new{0.0,0.0,0.0} -- as computed: the body may scale it down
+  f.F = vec3.new{0.0,0.0,0.0}
   local local_velocity = vec3.new{0.0,0.0,0.0}
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
   local forwardw = vec3.new{0.0,0.0,0.0}
@@ -238,17 +189,10 @@ M.foil.wing = function ( f )
     local lift, drag, relvel = f.lift, f.drag, f.relvel
 
     f.body:get_pointd_positionw(f.center_of_pressure, pos)
-
-    local surface_h = medium.surface.height(pos[1], pos[2], now)
-    local localmedium
-    if pos[3] < surface_h then -- simplified, assume fully underwater 
-      localmedium = medium.ocean
-    else -- simplified, assume fully airborne 
-      localmedium = medium.atmosphere
-    end
+    if medium.depth(pos, now) <= 0.0 then return end
 
     f.body:get_pointd_velocityw(f.center_of_pressure, local_velocity)
-    local_velocity:sub( localmedium.current, relvel )
+    local_velocity:sub( medium.current, relvel )
 
     local relvel_norm_sq = relvel:norm_sq()
     if relvel_norm_sq <= EPS then
@@ -279,7 +223,7 @@ M.foil.wing = function ( f )
       lift:set(0.0, 0.0, 0.0) -- flow along the span: no lift
     end
 
-    local ro = localmedium.density_pressure_temperature( pos )
+    local ro = medium.density_pressure_temperature( pos )
 
     local Cl, Cd, Cm = aero_data.sample( f.aoa )
 
@@ -287,30 +231,12 @@ M.foil.wing = function ( f )
 
     local induced_drag = Cl*Cl / (PI*f.aspect_ratio*f.efficiency_factor)
 
-    local speed = sqrt(relvel_norm_sq)
     local dynamic_pressure = 0.5 * relvel_norm_sq * ro * f.area
-    local L = Cl*dynamic_pressure*f.lift_multiplier
-
-    -- Lift is stiff too (in water, or on a light body): a step can push the
-    -- wing across the flow past the zero-lift angle, the next step pushes
-    -- back as hard, and the wing swings from side to side, step after step,
-    -- pumping energy in. Its reach: the speed the point must gain along the
-    -- lift to turn the flow onto that angle (it turns the flow's part across
-    -- the span). Lift can never turn the flow 90 deg, so beyond that, none.
-    local reach
-    if L ~= 0.0 then
-      local turn = turn_to_zero(f.aoa, Cl)
-      if turn < 0.5*PI then
-        reach = speed*sqrt(lift_norm_sq)*tan(turn)
-        if reach <= 0.0 then L = 0.0 end -- right at a zero
-      end
-    end
-    lift:mul_scalar(L, lift)
+    lift:mul_scalar(Cl*dynamic_pressure*f.lift_multiplier, lift)
     drag:mul_scalar((Cd+induced_drag)*dynamic_pressure*f.drag_multiplier, drag)
 
     drag:add(lift, f.F)
-    if L ~= 0.0 then f.body:add_liftw_at_pointd( lift, f.center_of_pressure, reach ) end
-    f.body:add_dragw_at_pointd( drag, f.center_of_pressure, speed )
+    f.body:add_forcew_at_pointd( f.F, f.center_of_pressure )
   end
   return f
 end
@@ -320,7 +246,7 @@ M.viscous = {}
 M.viscous.sphere_rotation = function ( f )
   error('NYI')
   f.apply = function ( now )
-    --torque = -8*PI*R³ * nu * angvel 
+    --torque = -8*PI*R³ * nu * angvel
     -- TODO apply torque in rigid_body
   end
 end
@@ -328,69 +254,44 @@ end
 M.floater = {}
 
 M.floater.sphere = function ( f )
-  local medium = assert(f.medium, 'a force needs the medium it is in')
-  --assert(f.surface)
+  local medium = fluid_of(f)
   assert(f.body)
   assert(f.radius)
   -- density of the sphere's contents whose mass is NOT already in the body's
-  -- inertia (e.g. a balloon's hot air). Use 0 for a solid body.
-  f.ro = f.ro or medium.atmosphere.ro0
-
-  local vol = (4.0/3.0)*PI*f.radius^3
+  -- inertia (e.g. a balloon's hot air): 0, the default, for a solid body
+  f.ro = f.ro or 0.0
 
   f.placement = f.placement or vec3.new{0,0,0} -- in design coordinates
+
+  local R = f.radius
 
   -- computation results
   local pos = vec3.new{0.0,0.0,0.0} -- in w coordinated
   local flotation = vec3.new{0.0,0.0,0.0} -- in w coordinated
-  -- used when cutting a surface: centre of buoyancy of the part on one side
   local offsetw = vec3.new{0.0,0.0,0.0} -- from the sphere's centre, in w coordinates
-  local cgw = vec3.new{0.0,0.0,0.0} -- in w coordinates
-  local cgd = vec3.new{0.0,0.0,0.0} -- in design coordinates
-
-  -- the cut is horizontal, so the centre of buoyancy of each part lies
-  -- straight above or below the sphere's centre in world space, whatever
-  -- the body's orientation
-  local function set_cg ( dz )
-    offsetw:set(0.0, 0.0, dz)
-    pos:add(offsetw, cgw)
-    f.body:transform_direction_wd(offsetw, cgd)
-    cgd:add(f.placement, cgd)
-  end
+  local cbw = vec3.new{0.0,0.0,0.0} -- centre of buoyancy, in w coordinates
+  local cbd = vec3.new{0.0,0.0,0.0} -- centre of buoyancy, in design coordinates
 
   f.apply = function ( now )
-    local function apply_buoyancy( ro_medium, vol, buoyancy_center )
-      local fb = (f.ro-ro_medium) * vol * g_accel
-      flotation:set(0.0, 0.0, fb)
-      f.body:add_forcew_at_pointd( flotation, buoyancy_center )
-    end
-
     f.body:get_pointd_positionw(f.placement, pos)
-    local surface_h = medium.surface.height(pos[1], pos[2], now)
+    -- the part of the sphere in the fluid: a cap h high
+    -- (https://mathworld.wolfram.com/SphericalCap.html)
+    -- TODO surface not horizontal
+    local h = cap_in(medium.depth(pos, now), R)
+    if h == 0.0 then return end
+    local vol = PI*h*h*(3*R - h) / 3
 
-    if pos[3]+f.radius < surface_h then -- fully underwater
-      local ro_sea = medium.ocean.density_pressure_temperature( pos )
-      apply_buoyancy( ro_sea, vol, f.placement )
-    elseif pos[3]-f.radius > surface_h then -- fully airborne
-      local ro_atm = medium.atmosphere.density_pressure_temperature( pos )
-      apply_buoyancy( ro_atm, vol, f.placement )
-    else -- cuts surface
-      -- https://mathworld.wolfram.com/SphericalCap.html
-      -- TODO surface not horizontal
-      local h = pos[3] + f.radius - surface_h -- height of the part above
+    -- the cut is horizontal, so the cap's centre of buoyancy lies straight
+    -- towards the fluid's side from the sphere's centre, whatever the
+    -- body's orientation (at the centre for the whole sphere)
+    offsetw:set(0.0, 0.0, medium.side * 3*(2*R - h)^2 / (4*(3*R - h)))
+    pos:add(offsetw, cbw)
+    f.body:transform_direction_wd(offsetw, cbd)
+    cbd:add(f.placement, cbd)
 
-      local vol_above = (1.0/3.0)*PI*h*h*(3*f.radius-h)
-      set_cg( (3*(2*f.radius-h)^2)/(4*(3*f.radius-h)) )
-      local ro_atm = medium.atmosphere.density_pressure_temperature( cgw )
-      apply_buoyancy( ro_atm, vol_above, cgd )
-
-      local vol_below = vol - vol_above
-      -- mirrored from below
-      local h2 = 2*f.radius - h
-      set_cg( -(3*(2*f.radius-h2)^2)/(4*(3*f.radius-h2)) )
-      local ro_sea = medium.ocean.density_pressure_temperature( cgw )
-      apply_buoyancy( ro_sea, vol_below, cgd )
-    end
+    local ro = medium.density_pressure_temperature( cbw )
+    flotation:set(0.0, 0.0, (f.ro - ro) * vol * g_accel)
+    f.body:add_forcew_at_pointd( flotation, cbd )
   end
 
   return f

@@ -54,4 +54,15 @@ end
 
 M.surface = require'fsim.surface'.flat { h0=0.0 }
 
+-- The fluids a force can be in, each on one side of the surface: side 1
+-- above it, -1 below. depth: how far into the fluid a point is at time now
+-- (negative outside), from the surface the world sets (M.surface)
+M.atmosphere.side = 1
+M.ocean.side = -1
+for _, fluid in ipairs{ M.atmosphere, M.ocean } do
+  fluid.depth = function ( pos, now )
+    return fluid.side * (pos[3] - M.surface.height(pos[1], pos[2], now))
+  end
+end
+
 return M

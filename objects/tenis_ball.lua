@@ -16,20 +16,41 @@ forces = {
     class = 'fluid.floater.sphere',
     params = {
       name = 'f1',
+      medium = 'ocean',
       radius = radius,
       ro = 0.0, -- solid: its mass is already in inertia (gravity applies it)
       placement = V3{0.0, 0.0, 0.0},
     }
-  }, 
+  },
+  {
+    class = 'fluid.floater.sphere',
+    params = {
+      name = 'f1_air',
+      medium = 'atmosphere',
+      radius = radius,
+      ro = 0.0,
+      placement = V3{0.0, 0.0, 0.0},
+    }
+  },
 ---[[
   {
     class = 'fluid.drag_shape.sphere',
     params = {
       name = 'd1',
+      medium = 'ocean',
       radius = radius,
       placement = V3{0.0, 0.0, 0.0},
     }
-  }
+  },
+  {
+    class = 'fluid.drag_shape.sphere',
+    params = {
+      name = 'd1_air',
+      medium = 'atmosphere',
+      radius = radius,
+      placement = V3{0.0, 0.0, 0.0},
+    }
+  },
 --]]
 }
 

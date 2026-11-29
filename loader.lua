@@ -21,6 +21,15 @@ local function clone_table(def, skipset)
   return p
 end
 
+-- a fluid force names its medium, 'atmosphere' or 'ocean' (see fsim.fluid):
+-- that fluid of the world's medium replaces the name
+local function set_fluid(params, medium)
+  if params.medium == nil then return end
+  local fluid = medium[params.medium]
+  assert(type(fluid) == 'table' and fluid.depth, 'unknown medium: ' .. tostring(params.medium))
+  params.medium = fluid
+end
+
 local function parse_path(s)
   local p = {}
   for w in string.gmatch(s, "([^%.]+)") do
@@ -60,7 +69,7 @@ M.parse_loadworld = function(wrld, world)
     local name = params.name
     print('world force class', class, 'under name', name)
 
-    params.medium = medium
+    set_fluid(params, medium)
 
     local path = parse_path(fdef.class)
     local current = assert(require('fsim.' .. path[1]))
@@ -114,7 +123,7 @@ M.parse_loadworld = function(wrld, world)
   return world
 end
 
--- medium: the medium of the world the body is in, handed to its forces
+-- medium: the medium of the world the body is in, whose fluids its forces name
 M.parse_loadbody = function(bdy, medium)
   local inertia_element
   local forces
@@ -154,7 +163,7 @@ M.parse_loadbody = function(bdy, medium)
       local name = params.name
 
       params.body = bdy --!!!!!!!! implies one&only one exists
-      params.medium = medium
+      set_fluid(params, medium)
 
       local path = parse_path(fdef.class)
       local current = assert(require('fsim.' .. path[1]))

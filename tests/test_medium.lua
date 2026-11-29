@@ -39,3 +39,17 @@ T.test('default surface is flat at 0', function()
   T.eq(h, 0)
   T.vnear(n, {0, 0, 1})
 end)
+
+T.test('each fluid\'s depth: how far into it a point is, from the surface', function()
+  local air, water = medium.atmosphere, medium.ocean
+  T.eq(air.depth(at(3), 0), 3, 'air: above the surface')
+  T.eq(water.depth(at(3), 0), -3, 'water: outside it')
+  T.eq(water.depth(at(-2), 0), 2)
+  T.eq(air.depth(at(-2), 0), -2)
+  -- from whatever surface the world sets, as it moves
+  local saved = medium.surface
+  medium.surface = { height = function ( x, y, t ) return x + t end }
+  T.eq(water.depth(vec3.new{1, 0, 0}, 2), 3, 'below a surface at 3')
+  T.eq(air.depth(vec3.new{1, 0, 5}, 2), 2, 'above it')
+  medium.surface = saved
+end)

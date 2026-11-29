@@ -44,6 +44,7 @@ forces = {
   { 
     class = 'fluid.floater.sphere',
     params = {
+      medium = 'atmosphere',
       name = 'fballoon',
       radius=diameter/2,
       --radius = 3.85,
@@ -56,6 +57,7 @@ forces = {
   {
     class = 'fluid.drag_shape.sphere',
     params = {
+      medium = 'atmosphere',
       name = 'dballoon',
       radius = diameter/2,
       placement = V3{0.0, 0.0, hang_length},
@@ -66,6 +68,7 @@ forces = {
   {
     class = 'fluid.drag_shape.sphere',
     params = {
+      medium = 'atmosphere',
       name = 'dpayload',
       radius = 1.5,
       placement = V3{0.0, 0.0, 0.0},
