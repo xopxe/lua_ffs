@@ -18,7 +18,7 @@ A lot of code is ransacked all over the place, but the idea was to make it clean
 
 ## Visualization dependencies
 
-Note for self: At some point, I thought about displaying it using three.js from an integrated lumen http server. Whatever code it was lives in fvis-three/ and start_lumen.lua
+Note for self: At some point, I thought about displaying it using three.js from an integrated lumen http server. Whatever code it was lived in fvis-three/ and start_lumen.lua, now removed (git history has them).
 
 Now all the visualization is OpenGL through MoonGL:
 

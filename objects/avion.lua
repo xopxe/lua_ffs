@@ -52,7 +52,7 @@ forces = {
   --]]
   --[[
   {
-    class = 'forces.world_space.get_constant',
+    class = 'forces.get_constant_w',
     params = {
       name = 'engine',
       point = V3{0.0,0.0,0},

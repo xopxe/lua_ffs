@@ -135,7 +135,6 @@ local tensors = {
     for i=1, #elements do
       local e = elements[i]
       local offset = e.placement-center_of_gravity
-      e.offset = offset
 
       txx = txx + e.moment[1] + e.mass * (offset[2]*offset[2] + offset[3]*offset[3])
       tyy = tyy + e.moment[2] + e.mass * (offset[3]*offset[3] + offset[1]*offset[1])
@@ -169,7 +168,6 @@ M.element = {
       e.tensor = tensors.from_moment( e.moment )
       -- moments from shape are defined about the shape's own center, so as a
       -- standalone body the center of gravity is at placement
-      -- (tensors.from_elements overwrites this when used as a sub-element)
       e.offset = -e.placement
     end
     e.update()

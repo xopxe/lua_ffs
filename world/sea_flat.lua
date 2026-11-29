@@ -113,29 +113,6 @@ inertia_bbox_color = {1.0, 0.0, 0.0}
 
 -------------------------------------------------------------------
 local L = L
-local file
 init = function()
   L.print 'initializing sea world'
-  --file = L.io.open('drop.data', 'w')
-end
-
-write = function()
-  if file then 
-    local b1=bodies.b1
-    local b2=bodies.b2
-    file:write(WORLD.now..' '..
-      b1.position[1]..' '..
-      b1.position[3]..' '..
-      b2.position[1]..' '..
-      b2.position[3]..' '..
-      (b1.position-b2.position):norm()..
-      '\n')
-  end
-end
-
-close = function()
-  if file then 
-    file:close() 
-    L.os.execute('gnuplot --persist drop.plot')
-  end
 end

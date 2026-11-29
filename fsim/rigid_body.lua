@@ -226,7 +226,7 @@ M.new = function ( b )
   b.position = b.position or vec3.new{0.0,0.0,0.0} -- world space (m)
   b.orientation = b.orientation or quat.new() -- world space
   b.velocity = b.velocity or vec3.new{0.0,0.0,0.0} -- world space (m/sec)
-  b.accel = b.accel or vec3.new{0.0,0.0,0.0} -- body space (m/sec^2)
+  b.accel = b.accel or vec3.new{0.0,0.0,0.0} -- world space (m/sec^2)
   b.angular_velocity = b.angular_velocity or vec3.new{0.0,0.0,0.0} -- body space, (rad/second)
 
   b.stiff = { n = 0 } -- this step's fluid forces, see add_stiff

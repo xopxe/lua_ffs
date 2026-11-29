@@ -87,9 +87,9 @@ local function capture_data ( filename )
     w.now = 0
     for i = 1, 1000 do
       w:step(0.005)
-      if i % 200 == 0 then w.write() end  -- once per simulated second
+      if i % 200 == 0 and w.write then w.write() end  -- once per simulated second
     end
-    w.close()
+    if w.close then w.close() end
   end)
   io.open, os.execute = real_open, real_execute
   if not ok then error(err, 0) end

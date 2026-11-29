@@ -40,9 +40,6 @@ M.get_spring = function ( f )
   local drag1, drag2 = vec3.new{0.0,0.0,0.0}, vec3.new{0.0,0.0,0.0}
   local velocityw = vec3.new{0.0,0.0,0.0}
 
-  --XXXXXXXXXXXXXXXXXXXXXXXXXX
-  f.bbox = aabb.new(p1, p2) -- world space
-
   f.apply = function()
     f.body1:get_pointd_positionw( f.point1, p1 )
     f.body2:get_pointd_positionw( f.point2, p2 )
