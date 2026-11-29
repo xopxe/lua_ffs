@@ -10,10 +10,15 @@ local PIx2 = PI*2
 
 local g_accel = -9.8 --m/sec^2
 
+-- generator: the name of a surface below, 'flat' if not given; p: its
+-- params, all optional
 M.wavetrain_generate = function ( generator, p )
   local scaling_amplitude = 0.82
   local scaling_length = 1.18
 
+  generator = generator or 'flat'
+  assert(generator ~= 'wavetrain_generate' and M[generator], 'unknown surface generator: ' .. tostring(generator))
+  p = p or {}
   p.amplitude = p.amplitude or 0.40
   p.length = p.length or 10.0
   p.dir = p.dir or 0.0

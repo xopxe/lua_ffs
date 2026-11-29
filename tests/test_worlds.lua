@@ -242,3 +242,13 @@ find = function ( name ) return BODY_FROM_NAME(name) end
   T.eq(w2.find('b'), w2.bodies.b)
   T.raises(function() w1.find('b') end, 'unknown name: b', 'the other world\'s body')
 end)
+
+T.test('a world\'s surface needs neither params nor a generator', function()
+  for _, case in ipairs{ {"{ generator = 'flat' }", 0}, {"{ params = { h0 = 1 } }", 1} } do
+    local w = load_source('medium = { surface = ' .. case[1] .. ' }\n'
+      .. "bodies = { IMPORT_BODY('objects/tenis_ball.lua', { name = 'a' }) }")
+    T.eq(w.medium.surface.height(0, 0, 0), case[2], case[1])
+    T.eq(w.medium.surface.generator, 'flat', case[1])
+    run(w, 1)
+  end
+end)

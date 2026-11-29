@@ -26,6 +26,15 @@ local function check_normal ( s )
   end
 end
 
+T.test('wavetrain_generate: generator and params are optional', function()
+  T.eq(surface.wavetrain_generate('flat').height(1, 2, 3), 0, 'flat, no params')
+  T.eq(surface.wavetrain_generate(nil, {h0 = 1}).height(1, 2, 3), 1, 'no generator: flat')
+  local s = surface.wavetrain_generate('sine_wave')
+  T.eq(#s, 4, 'the default waves')
+  T.near(s[1].amplitude, 0.4, 1e-12)
+  T.raises(function() surface.wavetrain_generate('nope') end, 'unknown surface generator: nope')
+end)
+
 T.test('flat surface', function()
   local s = surface.flat{h0 = 2}
   local h, n = s.height(1, 2, 3)
