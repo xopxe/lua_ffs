@@ -149,8 +149,8 @@ M.drag_shape.projectile = function ( s ) --made up
       Cd = cuadratic_cd( aoa )
     end
 
-    --local A = interpolate between width^2 (at 0º) and length^2 (at 90º)
-    local area = abs(cos(aoa))*s.width2 + abs(sin(aoa) * s.length2)
+    --local A = interpolate between width^2 (at 0º) and length*width (at 90º)
+    local area = abs(cos(aoa))*s.width2 + abs(sin(aoa) * s.length * s.width)
 
     local ro = localmedium.density_pressure_temperature( pos )
     drag_force( ro, relvel, Cd, area, drag )
@@ -199,6 +199,15 @@ M.foil.wing = function ( f )
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
   local forwardw = vec3.new{0.0,0.0,0.0}
   local spanw = vec3.new{0.0,0.0,0.0}
+  local next_flow = vec3.new{0.0,0.0,0.0}
+
+  -- the lift coefficient once the point is pushed by dv along the lift
+  -- (unit, in f.lift), the flow coming at speed (direction in f.drag)
+  local function Cl_after ( speed, dv )
+    f.drag:mul_scalar(speed, next_flow)
+    next_flow:add_scaled(f.lift, -dv, next_flow)
+    return (aero_data.sample(atan2( next_flow:dot(f.normalw), -next_flow:dot(forwardw) )))
+  end
 
   f.apply = function ( now, dt )
     local lift, drag, relvel = f.lift, f.drag, f.relvel
@@ -232,7 +241,7 @@ M.foil.wing = function ( f )
 
     -- angle of attack over the whole circle, as the polars cover it: 0 with
     -- the flow along the chord from the leading edge, +-180 deg from the trailing
-    -- edge, positive with the flow coming from the normal's side
+    -- edge, positive with the flow in the normal's direction
     f.aoa = atan2( drag:dot(f.normalw), -drag:dot(forwardw) )
 
     -- lift is perpendicular to the flow and to the span, with the polars'
@@ -253,17 +262,37 @@ M.foil.wing = function ( f )
 
     local induced_drag = Cl*Cl / (PI*f.aspect_ratio*f.efficiency_factor)
 
+    local speed = sqrt(relvel_norm_sq)
     local dynamic_pressure = 0.5 * relvel_norm_sq * ro * f.area
-    lift:mul_scalar(Cl*dynamic_pressure*f.lift_multiplier, lift)
+
+    -- Lift is stiff too (in water, or on a light body), but it turns the
+    -- flow rather than slowing it, so implicit_factor does not hold it: a
+    -- step can push the wing across the flow past the zero-lift angle, the
+    -- next step pushes back as hard, and the wing swings from side to side,
+    -- step after step, pumping energy in. Lift always turns the flow towards
+    -- a zero of the lift curve, so the step is tried: if the full lift would
+    -- take the flow past one, the lift is scaled to take it just onto it.
+    -- A step that does not get there is left as is.
+    local kl = 1.0
+    if dt and lift_norm_sq > EPS and Cl ~= 0.0 then
+      -- the point's speed change along the lift in one step
+      local dv = dt * Cl*dynamic_pressure*f.lift_multiplier
+        * f.body:inv_mass_at_pointd(f.center_of_pressure, lift)
+      if Cl*Cl_after(speed, dv) < 0.0 then
+        -- bisect for the fraction of the step that reaches the zero
+        local lo, hi = 0.0, 1.0
+        for _ = 1, 20 do
+          local mid = 0.5*(lo + hi)
+          if Cl*Cl_after(speed, mid*dv) > 0.0 then lo = mid else hi = mid end
+        end
+        kl = lo
+      end
+    end
+    lift:mul_scalar(Cl*dynamic_pressure*f.lift_multiplier*kl, lift)
     drag:mul_scalar((Cd+induced_drag)*dynamic_pressure*f.drag_multiplier, drag)
+    drag:mul_scalar(implicit_factor(f.body, drag, f.center_of_pressure, speed, dt), drag)
 
     drag:add(lift, f.F)
-    local k = implicit_factor(f.body, f.F, f.center_of_pressure, sqrt(relvel_norm_sq), dt)
-    if k < 1.0 then
-      lift:mul_scalar(k, lift)
-      drag:mul_scalar(k, drag)
-      f.F:mul_scalar(k, f.F)
-    end
     f.body:add_forcew_at_pointd( f.F, f.center_of_pressure )
   end
   return f

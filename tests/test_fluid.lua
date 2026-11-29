@@ -326,7 +326,8 @@ end)
 
 T.test('the implicit step barely changes forces the step resolves', function()
   -- a 100 kg body with a 10 m^2 wing in air: a 1 ms step changes its speed
-  -- by ~0.05%, and so does the implicit step to its force
+  -- by ~0.05%, and so does the implicit step to its drag. The step does not
+  -- overshoot the lift, which is left as is.
   local function heavy_wing_body ()
     return body({position = vec3.new{0, 0, 100}, velocity = vec3.new{20, 0, 0},
       orientation = quat.from_axis_angle(vec3.new{0, -1, 0}, math.rad(5))}, 100)
@@ -334,8 +335,31 @@ T.test('the implicit step barely changes forces the step resolves', function()
   local b1, b2 = heavy_wing_body(), heavy_wing_body()
   wing(b1).apply(0)          -- no dt: as is
   wing(b2).apply(0, 0.001)
-  T.ok(b2.force[3] < b1.force[3])
-  T.rnear(b2.force[3], b1.force[3], 1e-3)
+  -- flying along x: drag is along -x, lift along z
+  T.eq(b2.force[3], b1.force[3], 'lift')
+  T.ok(b2.force[1] > b1.force[1], 'less drag')
+  T.rnear(b2.force[1], b1.force[1], 1e-3, 'drag')
+end)
+
+T.test('a wing in water does not swing from side to side, step after step', function()
+  -- across the flow, lift in water is stiff: on this 100 kg body, a 1 ms
+  -- explicit step would push the wing across the flow ~3.5 times faster than
+  -- it was crossing it, swinging the angle of attack past 0 and back. No
+  -- drag, so the speed (and the stiffness) stays.
+  local b = body({position = vec3.new{0, 0, -10}, velocity = vec3.new{4, 0, -1}}, 100)
+  local w = fluid.foil.wing{medium = medium, body = b, aero_data = 'polar_generator',
+    aero_data_params = 'SYMMETRICAL', span = 10, area = 32, drag_multiplier = 0}
+  local dt = 0.001
+  local speed0 = b.velocity:norm()
+  for n = 1, 500 do
+    w.apply(0, dt)
+    b:update(dt)
+    if n >= 5 then
+      -- the symmetrical foil settles with the flow along the chord
+      T.ok(math.abs(math.deg(w.aoa)) < 0.5, 'step ' .. n .. ': aoa = ' .. math.deg(w.aoa))
+    end
+  end
+  T.rnear(b.velocity:norm(), speed0, 0.05, 'lift does not pump up the speed')
 end)
 
 T.test('the implicit step accounts for rotation', function()
