@@ -7,7 +7,7 @@ local M = {}
 
 local vec3 = require 'fsim.vec3'
 
-local g_accel = -9.8 --m/sec^2
+local g_accel = require('fsim.constants').g_accel
 
 local sin	= math.sin
 local cos	= math.cos
@@ -19,7 +19,22 @@ local EPS =  1e-8 --1e-16;
 
 local function fluid_of ( f )
   assert(f.medium and f.medium.depth, 'a fluid force needs its medium: the atmosphere or the ocean')
+  assert(f.body, 'a fluid force needs its body')
   return f.medium
+end
+
+-- what the point (design space) of fluid force f meets at time now: nil if
+-- the point is more than out out of the fluid; else how deep in it the point
+-- is (negative: that far out) and the fluid's density there, filling pos
+-- (the point, world space) and relvel (its velocity through the fluid)
+local function flow_at ( f, point, out, now, pos, relvel )
+  f.body:get_pointd_positionw(point, pos)
+  local depth = f.medium.depth(pos, now)
+  if depth <= -out then return nil end
+  -- the point's velocity includes the body's rotation
+  f.body:get_pointd_velocityw(point, relvel)
+  relvel:sub(f.medium.current, relvel)
+  return depth, (f.medium.density_pressure_temperature(pos))
 end
 
 -- the height of the part of a sphere of radius R in the fluid, its centre
@@ -55,8 +70,7 @@ M.drag_shape = {}
 
 M.drag_shape.sphere = function ( s )
   --s = s or {}
-  local medium = fluid_of(s)
-  assert(s.body)
+  fluid_of(s)
   s.radius = s.radius or 1
   s.placement = s.placement or vec3.new{0,0,0} -- in f.body design coordinates
 
@@ -64,24 +78,17 @@ M.drag_shape.sphere = function ( s )
   local drag = vec3.new{0.0,0.0,0.0}
   local relvel = vec3.new{0.0,0.0,0.0}   -- relative velocity
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
-  local local_velocity = vec3.new{0.0,0.0,0.0}  -- of the placement point, in w coordinates
 
   local R = s.radius
   local CD = 0.47  -- https://en.wikipedia.org/wiki/Drag_coefficient
   local area = PI * R^2
 
   s.apply = function ( now )
-    s.body:get_pointd_positionw(s.placement, pos)
+    local depth, ro = flow_at(s, s.placement, R, now, pos, relvel)
+    if not depth then return end
     -- the part of the sphere in the fluid, by volume
-    local h = cap_in(medium.depth(pos, now), R)
-    if h == 0.0 then return end
+    local h = cap_in(depth, R)
     local part = h*h*(3*R - h) / (4*R^3)
-
-    -- velocity of the shape itself, including the body's rotation
-    s.body:get_pointd_velocityw(s.placement, local_velocity)
-    local_velocity:sub( medium.current, relvel )
-
-    local ro = medium.density_pressure_temperature( pos )
     drag_force( ro, relvel, CD, area*part, drag )
     s.body:add_forcew_at_pointd( drag, s.placement )
   end
@@ -89,8 +96,7 @@ M.drag_shape.sphere = function ( s )
 end
 M.drag_shape.projectile = function ( s ) --made up
   --s = s or {}
-  local medium = fluid_of(s)
-  assert(s.body)
+  fluid_of(s)
 
   s.placement = s.placement or vec3.new{0,0,0} -- in design coordinates
   s.forward = s.forward or vec3.new{1,0,0} --in s.body coordinates
@@ -104,7 +110,6 @@ M.drag_shape.projectile = function ( s ) --made up
   local relvel = vec3.new{0.0,0.0,0.0}
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
   local forwardw = vec3.new{0.0,0.0,0.0}  -- in w coordinated
-  local local_velocity = vec3.new{0.0,0.0,0.0}  -- of the placement point, in w coordinates
 
   local Cd_min = 0.1
   local Cd_max = 1.5
@@ -112,15 +117,8 @@ M.drag_shape.projectile = function ( s ) --made up
   local cuadratic_cd = parabolic_interpolator(Cd_min, stall_angle, Cd_max )
 
   s.apply = function ( now )
-    s.body:get_pointd_positionw(s.placement, pos)
-    if medium.depth(pos, now) <= 0.0 then return end
-
-    -- velocity of the shape itself, including the body's rotation
-    s.body:get_pointd_velocityw(s.placement, local_velocity)
-    local_velocity:sub( medium.current, relvel )
-    if relvel:norm_sq() <= EPS then
-      return
-    end
+    local depth, ro = flow_at(s, s.placement, 0.0, now, pos, relvel)
+    if not depth or relvel:norm_sq() <= EPS then return end
 
     s.body:transform_direction_dw(s.forward, forwardw)
     -- angle between the flow and the axis, whichever end goes first: the
@@ -139,7 +137,6 @@ M.drag_shape.projectile = function ( s ) --made up
     --local A = interpolate between width^2 (at 0º) and length*width (at 90º)
     local area = abs(cos(aoa))*s.width2 + abs(sin(aoa) * s.length * s.width)
 
-    local ro = medium.density_pressure_temperature( pos )
     drag_force( ro, relvel, Cd, area, drag )
     s.body:add_forcew_at_pointd( drag, s.placement )
 
@@ -151,8 +148,7 @@ M.foil = {}
 
 -- sustentation + induced drag
 M.foil.wing = function ( f )
-  local medium = fluid_of(f)
-  assert(f.body)
+  fluid_of(f)
 
   f.center_of_pressure = f.center_of_pressure or vec3.new{0,0,0} -- in f.body coordinates
   -- the wing's axes, in f.body coordinates: normal points to the side where
@@ -180,7 +176,6 @@ M.foil.wing = function ( f )
   f.drag = vec3.new{0.0,0.0,0.0}
   f.lift = vec3.new{0.0,0.0,0.0}
   f.F = vec3.new{0.0,0.0,0.0}
-  local local_velocity = vec3.new{0.0,0.0,0.0}
   local pos = vec3.new{0.0,0.0,0.0}  -- in w coordinated
   local forwardw = vec3.new{0.0,0.0,0.0}
   local spanw = vec3.new{0.0,0.0,0.0}
@@ -188,16 +183,10 @@ M.foil.wing = function ( f )
   f.apply = function ( now )
     local lift, drag, relvel = f.lift, f.drag, f.relvel
 
-    f.body:get_pointd_positionw(f.center_of_pressure, pos)
-    if medium.depth(pos, now) <= 0.0 then return end
-
-    f.body:get_pointd_velocityw(f.center_of_pressure, local_velocity)
-    local_velocity:sub( medium.current, relvel )
-
+    local depth, ro = flow_at(f, f.center_of_pressure, 0.0, now, pos, relvel)
+    if not depth then return end
     local relvel_norm_sq = relvel:norm_sq()
-    if relvel_norm_sq <= EPS then
-      return
-    end
+    if relvel_norm_sq <= EPS then return end
 
     -- TODO deflect normal for control surfaces here
     f.body:transform_direction_dw(f.normal, f.normalw)
@@ -222,8 +211,6 @@ M.foil.wing = function ( f )
     else
       lift:set(0.0, 0.0, 0.0) -- flow along the span: no lift
     end
-
-    local ro = medium.density_pressure_temperature( pos )
 
     local Cl, Cd, Cm = aero_data.sample( f.aoa )
 
@@ -255,7 +242,6 @@ M.floater = {}
 
 M.floater.sphere = function ( f )
   local medium = fluid_of(f)
-  assert(f.body)
   assert(f.radius)
   -- density of the sphere's contents whose mass is NOT already in the body's
   -- inertia (e.g. a balloon's hot air): 0, the default, for a solid body

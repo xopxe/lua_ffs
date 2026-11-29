@@ -38,6 +38,29 @@ local function parse_path(s)
   return p
 end
 
+-- adds value to store under name, which must not be taken
+local function add_name(store, name, value)
+  assert(store[name] == nil, 'duplicated name: ' .. tostring(name))
+  store[name] = value
+end
+
+-- builds the forces defined in defs, in place, each also under its name: a
+-- definition gives class, its constructor's path under fsim, and params
+-- (with medium, a fluid's name). body: the body they act on, if they are a
+-- body's forces
+local function build_forces(defs, medium, body)
+  for i, fdef in ipairs(defs) do
+    local params = fdef.params
+    if body then params.body = body end
+    set_fluid(params, medium)
+    local path = parse_path(fdef.class)
+    local constructor = require('fsim.' .. path[1])
+    for k = 2, #path do constructor = constructor[path[k]] end
+    defs[i] = constructor(params)
+    if params.name then add_name(defs, params.name, defs[i]) end
+  end
+end
+
 -- builds the world defined by wrld into world, an fsim.world instance with
 -- an fsim.medium instance as world.medium (fresh ones when not given)
 M.parse_loadworld = function(wrld, world)
@@ -52,37 +75,15 @@ M.parse_loadworld = function(wrld, world)
 
   -- names the loader puts in the sandbox: they stay there for the world
   -- file's functions (write, close...), but are not copied into the world
-  local skipset = { IMPORT_BODY = true, BODY_FROM_NAME = true, V3 = true, L = true, print = true, WORLD = true }
+  local skipset = { IMPORT_BODY = true, BODY_FROM_NAME = true, DATA_FILE = true, V3 = true, L = true, print = true,
+    WORLD = true }
 
   -- link names if available
-  for i = 1, #wrld.bodies do
-    local name = wrld.bodies[i].name
-    if name then
-      assert(not wrld.bodies[name], 'duplicated name: ' .. tostring(name))
-      wrld.bodies[name] = wrld.bodies[i]
-    end
+  for _, b in ipairs(wrld.bodies) do
+    if b.name then add_name(wrld.bodies, b.name, b) end
   end
 
-  for fidx, fdef in ipairs(wrld.forces or {}) do
-    local class = fdef.class
-    local params = fdef.params
-    local name = params.name
-    print('world force class', class, 'under name', name)
-
-    set_fluid(params, medium)
-
-    local path = parse_path(fdef.class)
-    local current = assert(require('fsim.' .. path[1]))
-    for i = 2, #path - 1 do
-      current = current[path[i]]
-    end
-    local f = current[path[#path]](params)
-    wrld.forces[fidx] = f
-    if name then
-      assert(not wrld.forces[name], 'duplicated name: ' .. tostring(name))
-      wrld.forces[name] = f
-    end
-  end
+  build_forces(wrld.forces or {}, medium)
 
   do
     wrld.medium = wrld.medium or {}
@@ -131,16 +132,9 @@ M.parse_loadbody = function(bdy, medium)
   do
     local inertia_elements = {}
     for iidx, idef in ipairs(bdy.inertia or {}) do
-      local class = idef.class
-      local params = idef.params
-      local name = params.name
-
-      local e = inertia.element.from_shape(class, params)
+      local e = inertia.element.from_shape(idef.class, idef.params)
       inertia_elements[iidx] = e
-      if name then
-        assert(not inertia_elements[name], 'duplicated name: ' .. tostring(name))
-        inertia_elements[name] = e
-      end
+      if idef.params.name then add_name(inertia_elements, idef.params.name, e) end
     end
     if #inertia_elements == 1 then
       inertia_element = inertia_elements[1]
@@ -156,29 +150,8 @@ M.parse_loadbody = function(bdy, medium)
     bdy = rbody.new(bdy)
   end
 
-  do
-    for fidx, fdef in ipairs(forces) do
-      local class = fdef.class
-      local params = fdef.params
-      local name = params.name
-
-      params.body = bdy --!!!!!!!! implies one&only one exists
-      set_fluid(params, medium)
-
-      local path = parse_path(fdef.class)
-      local current = assert(require('fsim.' .. path[1]))
-      for i = 2, #path - 1 do
-        current = current[path[i]]
-      end
-      local f = current[path[#path]](params)
-      forces[fidx] = f
-      if name then
-        assert(not forces[name], 'duplicated name: ' .. tostring(name))
-        forces[name] = f
-      end
-    end
-    bdy.forces = forces
-  end
+  build_forces(forces, medium, bdy)
+  bdy.forces = forces
 
   return bdy
 end
@@ -200,9 +173,30 @@ local import_body = function(filename, params, medium, name_store)
     loadobject[k] = v
   end
   local b = M.parse_loadbody(loadobject, medium)
-  assert(not name_store[name], 'duplicated name: ' .. tostring(name))
-  name_store[name] = b
+  add_name(name_store, name, b)
   return b
+end
+
+-- a world's init, write and close, as start.lua calls them, to write name.data:
+-- a row per write, the world's time and then what row() returns, plotted
+-- with gnuplot and name.plot on closing
+local data_file = function(world, name, row)
+  local file
+  local function init()
+    print('writing ' .. name .. '.data')
+    file = assert(io.open(name .. '.data', 'w'))
+  end
+  local function write()
+    if file then file:write(table.concat({ world.now, row() }, ' ') .. '\n') end
+  end
+  local function close()
+    if file then
+      file:close()
+      file = nil
+      os.execute('gnuplot --persist ' .. name .. '.plot')
+    end
+  end
+  return init, write, close
 end
 
 M.load_world = function(filename)
@@ -219,6 +213,9 @@ M.load_world = function(filename)
     end,
     BODY_FROM_NAME = function(name)
       return assert(name_store[name], 'unknown name: ' .. tostring(name))
+    end,
+    DATA_FILE = function(name, row)
+      return data_file(world, name, row)
     end,
     V3 = create_vector,
     L = assert(_G),

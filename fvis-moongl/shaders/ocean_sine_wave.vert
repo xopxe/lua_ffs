@@ -2,7 +2,7 @@
 
 // must behave like fsim/surface.lua:M.sine_wave
 #define M_PI 3.1415926535897932384626433832795
-#define g_accel 9.8
+uniform float g_accel; // gravity, m/s^2: fsim/constants.lua's, positive
 
 layout (location = 0) in vec3 aPos;
 //layout (location = 1) in vec3 aNormal;

@@ -119,7 +119,7 @@ end
 
 T.test('loader keeps its sandbox names out of the world', function()
   local w = load('world/balloon.lua')
-  for _, k in ipairs{'IMPORT_BODY', 'BODY_FROM_NAME', 'V3', 'L', 'print', 'WORLD'} do
+  for _, k in ipairs{'IMPORT_BODY', 'BODY_FROM_NAME', 'DATA_FILE', 'V3', 'L', 'print', 'WORLD'} do
     T.ok(rawget(w, k) == nil, 'world.' .. k)
   end
 end)

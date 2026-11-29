@@ -23,30 +23,12 @@ medium = {
 
 -------------------------------------------------------------------
 local L = L
-local file
-init = function()
-  L.print 'initializing balloon world'
-  file = L.io.open('balloon.data', 'w')
-end
-
 local UP = V3{0,0,1}
 local up_body = V3{0,0,0}
-write = function()
-  local b=bodies.b
-  file:write(WORLD.now..' '..
-    b.position[1]..' '..
-    b.position[3]..' '..
 
-    b.velocity[1]..' '..
-    b.velocity[3]..' '..
-    L.math.deg(b.orientation:rotate_vec(UP, up_body):angle(UP))..' '..
-    '\n'
-  )
-end
-
-close = function()
-  if file then 
-    file:close() 
-    L.os.execute('gnuplot --persist balloon.plot')
-  end
-end
+-- balloon.data: x, z, vx, vz, and how far it leans (deg)
+init, write, close = DATA_FILE('balloon', function()
+  local b = bodies.b
+  return b.position[1], b.position[3], b.velocity[1], b.velocity[3],
+    L.math.deg(b.orientation:rotate_vec(UP, up_body):angle(UP))
+end)

@@ -50,28 +50,9 @@ inertia_bbox_color = {1.0, 0.0, 0.0}
 forces_bbox_color = {0.0, 1.0, 0.0}
 
 -------------------------------------------------------------------
-local L = L
-local file
-init = function()
-  L.print 'initializing pendulum world'
-  file = L.io.open('pendulum.data', 'w')
-end
-
-write = function()
-  local b1=bodies.b1
-  local b2=bodies.b2
-  file:write(WORLD.now..' '..
-    b1.position[1]..' '..
-    b1.position[3]..' '..
-    b2.position[1]..' '..
-    b2.position[3]..' '..
-    (b1.position-b2.position):norm()..
-    '\n')
-end
-
-close = function()
-  if file then 
-    file:close() 
-    L.os.execute('gnuplot --persist pendulum.plot')
-  end    
-end
+-- pendulum.data: x and z of the anchor and the ball, and the spring's length
+init, write, close = DATA_FILE('pendulum', function()
+  local b1, b2 = bodies.b1, bodies.b2
+  return b1.position[1], b1.position[3], b2.position[1], b2.position[3],
+    (b1.position-b2.position):norm()
+end)

@@ -1,7 +1,7 @@
 --https://www.jakobmaier.at/posts/flight-simulation/
 local M = {}
 
-local g_accel = -9.8 --m/sec^2
+local g_accel = require('fsim.constants').g_accel
 local g_index = 3 --z
 
 local vec3 = require 'fsim.vec3'

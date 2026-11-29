@@ -4,7 +4,7 @@ local vec3 = require 'fsim.vec3'
 local aabb = require 'fsim.aabb'
 
 local G = 6.674e-11
-local g_accel = -9.8 --m/sec^2
+local g_accel = require('fsim.constants').g_accel
 local EPS = 1e-12
 
 local boxsize = vec3.new{0.1,0.1,0.1}*0.5

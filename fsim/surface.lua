@@ -8,7 +8,7 @@ local random = math.random
 local PI = math.pi
 local PIx2 = PI*2
 
-local g_accel = -9.8 --m/sec^2
+local g_accel = require('fsim.constants').g_accel
 
 -- generator: the name of a surface below, 'flat' if not given; p: its
 -- params, all optional. The waves are the ones p lists (p[1], p[2]...), as

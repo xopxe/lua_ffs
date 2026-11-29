@@ -57,30 +57,9 @@ camera = {
 }
 
 -------------------------------------------------------------------
-local L = L
-local file
-init = function()
-  L.print 'initializing drop world'
-  file = L.io.open('drop.data', 'w')
-end
-
-write = function()
-  if file then
-    local b1=bodies.b1
-    local b2=bodies.b2
-    file:write(WORLD.now..' '..
-      b1.position[1]..' '..
-      b1.position[3]..' '..
-      b2.position[1]..' '..
-      b2.position[3]..' '..
-      (b1.position-b2.position):norm()..
-      '\n')
-  end
-end
-
-close = function()
-  if file then 
-    file:close() 
-    L.os.execute('gnuplot --persist drop.plot')
-  end
-end
+-- drop.data: x and z of each ball, and how far apart they are
+init, write, close = DATA_FILE('drop', function()
+  local b1, b2 = bodies.b1, bodies.b2
+  return b1.position[1], b1.position[3], b2.position[1], b2.position[3],
+    (b1.position-b2.position):norm()
+end)

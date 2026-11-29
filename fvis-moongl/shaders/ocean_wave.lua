@@ -5,6 +5,8 @@
 
 local gl = require("moongl")
 local glmath = require("moonglmath")
+local g_accel = require("fsim.constants").g_accel
+local lighting = require("fvis-moongl.shaders.lighting")
 
 local vec4 = glmath.vec4
 
@@ -102,8 +104,12 @@ return function ( generator )
   -- tell opengl for each sampler to which texture unit it belongs to (only has to be done once)
   gl.use_program(prog) -- don't forget to activate/use the shader before setting uniforms!
 
-  -- get the locations of the uniforms holding the transform matrices:
-  local loc = {
+  -- the waves move as gravity makes them, as in fsim/surface.lua
+  gl.uniformf(gl.get_uniform_location(prog, "g_accel"), -g_accel)
+
+  -- the locations of its uniforms
+  local loc = lighting.locations(prog)
+  for k, v in pairs{
     n_waves = gl.get_uniform_location(prog, "n_waves"),
     waves = {},
     h0 = gl.get_uniform_location(prog, "h0"),
@@ -117,21 +123,7 @@ return function ( generator )
     view  = gl.get_uniform_location(prog, "view"),
     projection = gl.get_uniform_location(prog, "projection"),
     view_pos = gl.get_uniform_location(prog, "viewPos"),
-    light = {
-      --position = gl.get_uniform_location(prog, "light.position"),
-      direction = gl.get_uniform_location(prog, "light.direction"),
-      ambient = gl.get_uniform_location(prog, "light.ambient"),
-      diffuse = gl.get_uniform_location(prog, "light.diffuse"),
-      specular = gl.get_uniform_location(prog, "light.specular"),
-    },
-    material = {
-      ambient = gl.get_uniform_location(prog, "material.ambient"),
-      diffuse = gl.get_uniform_location(prog, "material.diffuse"),
-      specular = gl.get_uniform_location(prog, "material.specular"),
-      shininess = gl.get_uniform_location(prog, "material.shininess"),
-      alpha = gl.get_uniform_location(prog, "material.alpha"),
-    },
-  }
+  } do loc[k] = v end
   for i=1, MAX_WAVES do
     loc.waves[i] = gl.get_uniform_location(prog, "waves["..(i-1).."]")
   end
@@ -170,54 +162,14 @@ return function ( generator )
 
     gl.uniformf(loc.t, world.now)
 
-    if light then
-      --[[
-      local position = light.position
-      if position then
-        gl.uniform(loc.light.position, 'float', position[1], position[2], position[3])
-      end
-      --]]
-      local direction = light.direction
-      if direction then
-        gl.uniform(loc.light.direction, 'float', direction[1], direction[2], direction[3])
-      end
-      local diffuse = light.diffuse
-      if diffuse then
-        gl.uniform(loc.light.diffuse, 'float', diffuse[1], diffuse[2], diffuse[3])
-      end
-      local ambient = light.ambient
-      if ambient then
-        gl.uniform(loc.light.ambient, 'float', ambient[1], ambient[2], ambient[3])
-      end
-      local specular = light.specular
-      if specular then
-        gl.uniform(loc.light.specular, 'float', specular[1], specular[2], specular[3])
-      end
-    end
+    lighting.set_light(loc.light, light)
   end
 
   M.prepare_model = function( model, material )
     gl.uniform_matrix4f(loc.model, true, model)
 
     if material then
-      local ambient = material.ambient
-      if ambient then
-        gl.uniform(loc.material.ambient, 'float', ambient[1], ambient[2], ambient[3])
-      end
-      local diffuse = material.diffuse
-      if diffuse then
-        gl.uniform(loc.material.diffuse, 'float', diffuse[1], diffuse[2], diffuse[3])
-      end
-      local specular = material.specular
-      if specular then
-        gl.uniform(loc.material.specular, 'float', specular[1], specular[2], specular[3])
-      end
-      local shininess = material.shininess
-      if shininess then
-        gl.uniform(loc.material.shininess, 'float', shininess)
-      end
-      local alpha = material.alpha or 1.0
-      gl.uniform(loc.material.alpha, 'float', alpha)
+      lighting.set_material(loc.material, material)
 
       if material.area_mode == 'frustum' then update_area_frustum(world, material) end
       local area = material.area

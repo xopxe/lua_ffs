@@ -3,8 +3,7 @@ local M = {}
 local vec3 = require 'fsim.vec3'
 local PI = math.pi
 
-local g_accel = -9.8 --m/sec^2
-M.g_accel = g_accel
+local g_accel = require('fsim.constants').g_accel
 
 
 M.atmosphere = {
