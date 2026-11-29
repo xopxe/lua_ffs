@@ -181,12 +181,12 @@ T.test('worlds loaded together keep their own world and medium', function()
 end)
 
 -- loads a world from source written to a temporary file
-local function load_source ( source )
+local function load_source ( source, keep_modules )
   local path = os.tmpname()
   local f = assert(io.open(path, 'w'))
   f:write(source)
   f:close()
-  local ok, res = pcall(load, path)
+  local ok, res = pcall(load, path, keep_modules)
   os.remove(path)
   if not ok then error(res, 0) end
   return res
@@ -229,4 +229,16 @@ bodies = {
 }
 ]]
   end, 'duplicated name')
+end)
+
+T.test('BODY_FROM_NAME keeps finding the world\'s bodies after loading', function()
+  local source = [[
+bodies = { IMPORT_BODY('objects/tenis_ball.lua', { name = '%s' }) }
+find = function ( name ) return BODY_FROM_NAME(name) end
+]]
+  local w1 = load_source(source:format('a'))
+  local w2 = load_source(source:format('b'), true) -- with the same loader
+  T.eq(w1.find('a'), w1.bodies.a, 'after another world loaded')
+  T.eq(w2.find('b'), w2.bodies.b)
+  T.raises(function() w1.find('b') end, 'unknown name: b', 'the other world\'s body')
 end)

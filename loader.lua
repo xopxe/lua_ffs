@@ -4,8 +4,6 @@ local vec3 = require 'fsim.vec3'
 local inertia = require 'fsim.inertia'
 local rbody = require 'fsim.rigid_body'
 
-local object_name_store
-
 -- a fresh copy of a module, instead of the one require() shares: each world
 -- gets its own fsim.world and fsim.medium, so it inherits nothing from others
 local function new_instance(name)
@@ -181,7 +179,8 @@ local create_vector = function(v)
   return vec3.new(v)
 end
 
-local import_body = function(filename, params, medium)
+-- name_store: the bodies of the world being loaded, by name
+local import_body = function(filename, params, medium, name_store)
   local loadobject = { V3 = create_vector }
   local name = assert(params and params.name, 'IMPORT_BODY needs a name: ' .. tostring(filename))
   print("importing body from", filename, 'as', name)
@@ -192,13 +191,9 @@ local import_body = function(filename, params, medium)
     loadobject[k] = v
   end
   local b = M.parse_loadbody(loadobject, medium)
-  assert(not object_name_store[name], 'duplicated name: ' .. tostring(name))
-  object_name_store[name] = b
+  assert(not name_store[name], 'duplicated name: ' .. tostring(name))
+  name_store[name] = b
   return b
-end
-
-local body_from_name = function(name)
-  return assert(object_name_store[name], 'unknown name: ' .. tostring(name))
 end
 
 M.load_world = function(filename)
@@ -206,11 +201,16 @@ M.load_world = function(filename)
   -- building its bodies needs the medium
   local world = new_instance('fsim.world')
   world.medium = new_instance('fsim.medium')
+  -- this world's bodies by name, for BODY_FROM_NAME while loading and later
+  -- (from the world's write(), close()...), whatever worlds load meanwhile
+  local name_store = {}
   local loadobject = {
     IMPORT_BODY = function(filename, params)
-      return import_body(filename, params, world.medium)
+      return import_body(filename, params, world.medium, name_store)
     end,
-    BODY_FROM_NAME = body_from_name,
+    BODY_FROM_NAME = function(name)
+      return assert(name_store[name], 'unknown name: ' .. tostring(name))
+    end,
     V3 = create_vector,
     L = assert(_G),
     print = print,
@@ -218,9 +218,7 @@ M.load_world = function(filename)
   }              -- check skipset above
   print("loading world from", filename)
   local cmd = assert(loadfile(filename, 'bt', loadobject))
-  object_name_store = {}
   cmd()
-  object_name_store = {}
   local w = M.parse_loadworld(loadobject, world)
   return w
 end
