@@ -38,8 +38,8 @@ plot "wing.data" using 2:3 w l t '', \
 
 set terminal qt 3
 set xlabel 't'
-set ylabel 'upx'
-plot "balloon.data" using 1:6 w l, \
+set ylabel 'aoa (deg)'
+plot "wing.data" using 1:($6*180/pi) w l t '', \
 
 #pause mouse keypress
 
