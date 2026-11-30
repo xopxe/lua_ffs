@@ -31,6 +31,16 @@ surface_shader = {
   class = 'uniform',
 }
 
+-- lines on the sea, 25 m apart, to see the plane move over it; raised a
+-- little above it (at z = 0), or the two fight over the depth far away and
+-- the lines break up
+grid = {
+  size = 2000,
+  spacing = 25,
+  z = 0.5,
+  color = {0.6, 0.8, 1.0},
+}
+
 -- the fuselage (the model is the wing)
 inertia_bbox_color = {1.0, 0.0, 0.0}
 

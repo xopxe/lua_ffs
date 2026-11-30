@@ -7,6 +7,7 @@ local glmath = require("moonglmath")
 local new_cube = require("fvis-moongl.drawable.cube")
 local new_bbox = require("fvis-moongl.drawable.bbox")
 local new_sphere = require("fvis-moongl.drawable.sphere")
+local new_grid = require("fvis-moongl.drawable.grid")
 local new_texture = require("fvis-moongl.common.texture")
 
 M.get_time = glfw.get_time
@@ -143,6 +144,11 @@ M.init = function ( conf )
     sphere = new_sphere(),
     --ocean = require(world.surface_shader.drawable)(),
   }
+  -- grid: lines on a horizontal plane, to see bodies move over it (see
+  -- drawable/grid.lua for its size, spacing and z; color as the boxes')
+  if world.grid then
+    shapes.grid = new_grid(world.grid)
+  end
   if world.surface_shader then
     shapes.ocean = require(world.surface_shader.drawable)(world)
   end
@@ -271,11 +277,17 @@ M.display = function ( w )
   end
 
 
+  if world.grid then
+    shaders['bbox'].prepare_scene(w, SCR_WIDTH, SCR_HEIGHT )
+    shaders['bbox'].prepare_model( glmath.mat4(), world.grid.color )
+    shapes.grid:draw()
+  end
+
 -- ocean
   if w.surface_shader then
     local model = glmath.mat4()
     local class = w.surface_shader.class
-    shaders['ocean'].prepare_scene(w, SCR_WIDTH, SCR_HEIGHT )   
+    shaders['ocean'].prepare_scene(w, SCR_WIDTH, SCR_HEIGHT )
     shaders['ocean'].prepare_model( model, w.surface_shader.parameters)
     shapes.ocean:draw()
   end
