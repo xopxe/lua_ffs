@@ -19,6 +19,18 @@ local function run ( w, seconds, dt )
   end
 end
 
+-- loads a world from source written to a temporary file
+local function load_source ( source, keep_modules )
+  local path = os.tmpname()
+  local f = assert(io.open(path, 'w'))
+  f:write(source)
+  f:close()
+  local ok, res = pcall(load, path, keep_modules)
+  os.remove(path)
+  if not ok then error(res, 0) end
+  return res
+end
+
 T.test('sea: boat and buoy float', function()
   local w = load('world/sea.lua')
   T.eq(#w.bodies, 2)
@@ -155,7 +167,9 @@ end)
 
 T.test('a world does not inherit the previous one\'s fields', function()
   load('world/pendulum.lua')                -- a world force, camera, box colours
-  local w = load('world/flight.lua', true)  -- none of them
+  local w = load_source([[
+bodies = { IMPORT_BODY('objects/avion.lua', { name = 'avion', position = V3{0, 0, 200} }) }
+]], true)                                   -- none of them
   T.eq(#w.forces, 0, 'world forces')
   T.eq(w.forces.spring1, nil, 'named world force')
   T.eq(w.camera, nil, 'camera')
@@ -184,18 +198,6 @@ T.test('worlds loaded together keep their own world and medium', function()
   run(w1, 10)                               -- the balloon drifts with its wind
   T.ok(w1.bodies[1].velocity[1] > 0.3, 'balloon vx = ' .. w1.bodies[1].velocity[1])
 end)
-
--- loads a world from source written to a temporary file
-local function load_source ( source, keep_modules )
-  local path = os.tmpname()
-  local f = assert(io.open(path, 'w'))
-  f:write(source)
-  f:close()
-  local ok, res = pcall(load, path, keep_modules)
-  os.remove(path)
-  if not ok then error(res, 0) end
-  return res
-end
 
 T.test('IMPORT_BODY: the given name replaces the file\'s', function()
   local w = load_source[[

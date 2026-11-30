@@ -77,6 +77,25 @@ forces = {
 
 }
 
+-- the wing: span 20 and area 32, so a chord of 1.6
+model = {
+  class = 'cube',
+  params = {
+    scale = { 1.6, 20.0, 0.15 },
+    placement = V3{0.3, 0.0, 0.0}, -- the wing's centre of pressure
+  }
+}
+
+shader = {
+  class = 'uniform',
+  parameters = {
+    ambient = { 0.2, 0.2, 0.2 },
+    diffuse = { 0.8, 0.8, 0.8 },
+    specular = { 0.3, 0.3, 0.3 },
+    shininess = 32.0,
+  }
+}
+
 gravity = true
 position = V3{0.0, 0.0, 0.0}
 velocity = V3{0.0, 0.0, 0.0}

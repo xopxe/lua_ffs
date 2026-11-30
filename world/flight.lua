@@ -16,6 +16,43 @@ medium = {
   },
 }
 
+-- the sea, drawn flat; see-through, to show the plane once it sinks
+surface_shader = {
+  parameters = {
+    ambient = {0.0, 0.05, 0.1},
+    diffuse = {0.1, 0.3, 0.5},
+    specular = {0.3, 0.3, 0.3},
+    shininess = 32.0,
+    alpha = 0.7,
+    area = {{-5000, -5000}, {5000, 5000}},
+    side_count = 2,
+  },
+  drawable = 'fvis-moongl.drawable.ocean_cpu',
+  class = 'uniform',
+}
+
+-- the fuselage (the model is the wing)
+inertia_bbox_color = {1.0, 0.0, 0.0}
+
+-- behind the plane, to its left and above, and moving along with it: the
+-- plane glides some 400 m before it reaches the sea, at about t = 20
+camera = {
+  class = 'camera_fps',
+  follow = 'avion',
+  position = V3{-25, -25, 210},
+  yaw = L.math.rad(45),
+  pitch = L.math.rad(-16),
+  far = 10000.0,
+}
+
+-- a high sun (direction: towards the light)
+light = {
+  direction = {-0.3, -0.5, 1.0},
+  diffuse = {1.0, 1.0, 1.0},
+  ambient = {0.3, 0.3, 0.3},
+  specular = {1.0, 1.0, 1.0},
+}
+
 
 -------------------------------------------------------------------
 -- wing.data: x, z, vx, vz, and the wing's angle of attack (rad)

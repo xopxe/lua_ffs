@@ -62,6 +62,7 @@ local shapes
 local shaders
 
 local world, camera
+local followed_at -- where the body the camera follows was at the last frame
 
 -- camera:
 local last_x, last_y = SCR_WIDTH/2, SCR_HEIGHT/2 -- initially at the center
@@ -96,6 +97,14 @@ M.init = function ( conf )
     local camera_class = require("fvis-moongl.common."..class)
     camera = camera_class.init(camera_conf) --(vec3(pos[1], pos[2], pos[3]), up, yaw, pitch)
     world.camera = camera
+
+    -- follow: the name of a body the camera moves along with
+    if camera.follow then
+      local body = assert(world.bodies[camera.follow],
+        'the camera follows no body named ' .. tostring(camera.follow))
+      local p = body.position
+      followed_at = vec3(p[1], p[2], p[3])
+    end
 
     world.transforms = {
       view = camera:view(),
@@ -193,6 +202,13 @@ M.display = function ( w )
   gl.clear('color', 'depth')
 
   --w.light.position = w.camera.position
+
+  if camera.follow then -- moves as far as the body did since the last frame
+    local p = w.bodies[camera.follow].position
+    local at = vec3(p[1], p[2], p[3])
+    camera.position = camera.position + (at - followed_at)
+    followed_at = at
+  end
 
   w.transforms.view = camera:view()
   w.transforms.projection = perspective(rad(camera.zoom), SCR_WIDTH/SCR_HEIGHT, 
